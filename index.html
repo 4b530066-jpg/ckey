@@ -1,0 +1,4219 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>C-KEY BLITZ | C 語言關鍵字 MQTT 搶答大戰</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- MQTT.js (WebSockets) -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <!-- QR Code 生成與解碼函式庫 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #020617;
+      background-image:
+        radial-gradient(circle at 12% 15%, rgba(6, 182, 212, 0.14), transparent 36%),
+        radial-gradient(circle at 88% 12%, rgba(99, 102, 241, 0.14), transparent 38%),
+        radial-gradient(circle at 50% 95%, rgba(16, 185, 129, 0.08), transparent 42%);
+      color: #f8fafc;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    .font-mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    /* 進場彈跳動畫 */
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.92) translateY(8px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .animate-pop {
+      animation: popIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* 倒數緊急脈衝 */
+    @keyframes urgentPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+    .animate-urgent {
+      animation: urgentPulse 0.45s ease-in-out infinite;
+    }
+
+    /* MQTT 線上狀態呼吸燈 */
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.65); }
+      70% { box-shadow: 0 0 0 8px rgba(52, 211, 153, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+    }
+    .mqtt-dot-online {
+      animation: pulseRing 2s infinite;
+    }
+
+    /* QR 掃描雷射線動畫 */
+    @keyframes qrScanLine {
+      0% { top: 8%; opacity: 0.4; }
+      50% { top: 88%; opacity: 1; }
+      100% { top: 8%; opacity: 0.4; }
+    }
+    .qr-scan-laser {
+      animation: qrScanLine 2.1s ease-in-out infinite;
+    }
+
+    /* 搶答按鈕立體按壓效果 */
+    .blitz-btn {
+      transition: transform 0.1s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    }
+    .blitz-btn:active:not(:disabled) {
+      transform: translateY(3px) scale(0.985);
+    }
+    .blitz-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    /* 細緻捲軸樣式 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.6); }
+    ::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.7); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.9); }
+  </style>
+</head>
+<body class="antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+  <!-- ==================== 頂部導覽列 ==================== -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-md">
+    <div class="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+      <!-- 品牌識別 -->
+      <div class="flex items-center gap-2.5 cursor-pointer select-none" onclick="goHomeConfirm()">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-indigo-600 flex items-center justify-center font-mono font-black text-slate-950 text-lg shadow-lg shadow-cyan-500/20">
+          C
+        </div>
+        <div class="leading-tight">
+          <div class="font-black tracking-tight text-base sm:text-lg text-white flex items-center gap-1.5">
+            C-KEY <span class="text-cyan-400">BLITZ</span>
+          </div>
+          <div class="text-[10px] sm:text-[11px] font-mono text-slate-400 hidden sm:block">
+            MQTT 4s 關鍵字搶答大戰
+          </div>
+        </div>
+      </div>
+
+      <!-- 右側狀態與工具按鈕 -->
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <!-- MQTT 連線狀態徽章 -->
+        <div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-xs font-medium">
+          <span id="mqtt-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="mqtt-status-text" class="text-slate-300 hidden md:inline">連線中...</span>
+        </div>
+
+        <!-- 展示影片按鈕 -->
+        <button onclick="openDemoVideoModal('mqtt')"
+          class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 text-indigo-200 text-xs font-bold transition flex items-center gap-1"
+          title="觀看各模式玩法展示影片">
+          <span>🎬</span><span class="hidden sm:inline">展示影片</span>
+        </button>
+
+        <!-- 音效開關 -->
+        <button id="btn-sound" onclick="toggleSound()"
+          class="w-9 h-9 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-sm transition flex items-center justify-center"
+          title="切換音效">
+          🔊
+        </button>
+
+        <!-- MQTT 封包監控 -->
+        <button onclick="toggleMqttLogPanel()"
+          class="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs font-mono transition flex items-center gap-1"
+          title="開啟 MQTT 封包監控台">
+          <span>📡</span><span class="hidden lg:inline">MQTT</span>
+        </button>
+
+        <!-- Broker 設定 -->
+        <button onclick="openSettingsModal()"
+          class="w-9 h-9 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-sm transition flex items-center justify-center"
+          title="MQTT Broker 設定">
+          ⚙️
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== Toast 通知容器（不使用 alert） ==================== -->
+  <div id="toast-container" class="fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-xs sm:max-w-sm pointer-events-none"></div>
+
+  <!-- ==================== 主畫面容器 ==================== -->
+  <main class="max-w-6xl mx-auto px-3 sm:px-6 py-6 sm:py-8">
+
+    <!-- ==================== 畫面 1：首頁大廳 ==================== -->
+    <section id="screen-home" class="animate-pop max-w-2xl mx-auto space-y-5">
+      <!-- 標題區 -->
+      <div class="text-center space-y-2.5">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-mono font-bold">
+          <span>⚡ 4.0 秒限時</span>
+          <span class="text-slate-600">•</span>
+          <span>🚀 越快越高分</span>
+          <span class="text-slate-600">•</span>
+          <span>🐍 含 C++ / Python 陷阱</span>
+        </div>
+        <h1 class="text-3xl sm:text-5xl font-black tracking-tight text-white">
+          分辨 <span class="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-emerald-400">標準 C 關鍵字</span>
+        </h1>
+        <p class="text-slate-400 text-sm sm:text-base max-w-lg mx-auto">
+          答對依速度與順位狂加分（最高 <span class="text-emerald-400 font-bold">+250</span>）、按錯 <span class="text-amber-300 font-bold">不扣分 (+0)</span>，但 4 秒內沒按會 <span class="text-rose-400 font-bold">扣 50 分</span>！
+        </p>
+      </div>
+
+      <!-- 主操作卡片 -->
+      <div class="bg-slate-900/80 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl backdrop-blur-sm">
+        <!-- 暱稱輸入 -->
+        <div class="mb-4">
+          <label for="input-nickname" class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+            玩家暱稱
+          </label>
+          <input id="input-nickname" type="text" maxlength="14" placeholder="輸入你的代號（例：PointerMaster）"
+            class="w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-700 focus:border-cyan-400 focus:outline-none text-white font-semibold placeholder:text-slate-500" />
+        </div>
+
+        <!-- 其他語言陷阱題開關（首頁快捷設定） -->
+        <div class="mb-4">
+          <button id="btn-home-toggle-traps" type="button" onclick="toggleOtherLangTraps()"
+            class="w-full px-4 py-3 rounded-2xl border transition flex items-center justify-between gap-3 text-left bg-rose-500/10 hover:bg-rose-500/20 border-rose-400/40">
+            <div class="min-w-0">
+              <div class="text-xs sm:text-sm font-extrabold text-white flex items-center gap-1.5">
+                <span id="home-trap-icon">🐍</span>
+                <span>其他語言陷阱題（C++ / Python）</span>
+              </div>
+              <div id="home-trap-desc" class="text-[11px] text-slate-300 mt-0.5">
+                開啟中：混入 C++ / Python 關鍵字作為陷阱題
+              </div>
+            </div>
+            <span id="home-trap-pill" class="px-3 py-1 rounded-full text-xs font-black font-mono shrink-0 bg-rose-500 text-white">
+              ON 開啟
+            </span>
+          </button>
+        </div>
+
+        <!-- MQTT 線上多人對戰區 -->
+        <div class="space-y-3 mb-4">
+          <button onclick="createRoom(true)"
+            class="blitz-btn w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-black text-base sm:text-lg shadow-lg shadow-cyan-500/25 flex items-center justify-center gap-2.5">
+            <span>📱</span> 建立多人房間並產生 QR Code（別人掃碼直接進來）
+          </button>
+
+          <div class="flex gap-2">
+            <input id="input-room-code" type="text" maxlength="5" placeholder="已有房號？輸入 5 碼加入"
+              class="flex-1 min-w-0 px-3.5 py-3 rounded-2xl bg-slate-950 border border-slate-700 focus:border-cyan-400 focus:outline-none font-mono uppercase tracking-widest text-center text-white font-bold placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-500" />
+            <button onclick="joinRoom()"
+              class="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-sm transition shrink-0">
+              加入房間
+            </button>
+            <button onclick="openQrScannerModal()" title="開啟內建相機或上傳 QR 圖片掃碼"
+              class="px-3.5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 font-bold text-sm transition shrink-0">
+              📷
+            </button>
+          </div>
+        </div>
+
+        <!-- 個人單機模式 / AI 教學練習版 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-800">
+          <button onclick="startSoloMode()"
+            class="blitz-btn py-3.5 px-4 rounded-2xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 text-indigo-100 font-bold text-sm transition text-left flex items-center gap-3">
+            <span class="text-2xl">🖥️</span>
+            <div>
+              <div class="font-extrabold text-white">個人單機模式</div>
+              <div class="text-[11px] text-indigo-300/90">100% 離線刷分 / Top 10 / 錯題複習</div>
+            </div>
+          </button>
+
+          <button onclick="startTutorialMode()"
+            class="blitz-btn py-3.5 px-4 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-100 font-bold text-sm transition text-left flex items-center gap-3">
+            <span class="text-2xl">🎓</span>
+            <div>
+              <div class="font-extrabold text-white">AI 教學練習版</div>
+              <div class="text-[11px] text-amber-300/90">三階段課程 / 速查小抄 / AI 教練解析</div>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- 各模式玩法展示影片快捷卡 -->
+      <div class="bg-slate-900/60 border border-slate-800/90 rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div class="text-center sm:text-left">
+          <div class="text-sm font-extrabold text-white flex items-center justify-center sm:justify-start gap-2">
+            <span>🎬</span> 各模式玩法展示影片
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5">
+            10 秒直擊純遊玩畫面，快速熟悉三種模式節奏與計分方式（支援匯出 `.webm`）。
+          </p>
+        </div>
+        <div class="flex flex-wrap justify-center gap-2 shrink-0">
+          <button onclick="openDemoVideoModal('mqtt')"
+            class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 text-xs font-bold transition">
+            ▶ MQTT 線上
+          </button>
+          <button onclick="openDemoVideoModal('solo')"
+            class="px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-200 text-xs font-bold transition">
+            ▶ 個人單機
+          </button>
+          <button onclick="openDemoVideoModal('tutorial')"
+            class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-bold transition">
+            ▶ AI 教學
+          </button>
+        </div>
+      </div>
+
+      <!-- 規則速覽卡 -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <div class="p-3.5 rounded-2xl bg-slate-900/50 border border-slate-800">
+          <div class="font-bold text-emerald-400 mb-1">✅ 答對快慢分差</div>
+          <p class="text-slate-400 leading-relaxed">基礎 +50 + 速度加成 (最高 +150) + 順位 (#1 +50 / #2 +30 / #3 +15)。</p>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-slate-900/50 border border-slate-800">
+          <div class="font-bold text-amber-300 mb-1">🛡️ 按錯不扣分</div>
+          <p class="text-slate-400 leading-relaxed">誤判只得 +0 分，不倒扣分數；不確定也要勇敢搶答！</p>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-slate-900/50 border border-slate-800">
+          <div class="font-bold text-rose-400 mb-1">⏰ 4 秒超時扣 50</div>
+          <p class="text-slate-400 leading-relaxed">時間到沒按任何選項直接 -50 分，專治猶豫不決！</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 畫面 2：遊戲主場區 ==================== -->
+    <section id="screen-game" class="hidden space-y-4">
+      <!-- 房間頂部資訊列 -->
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 flex-wrap">
+          <span id="room-badge-label" class="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 text-xs font-bold font-mono">
+            MQTT ROOM
+          </span>
+          <div class="flex items-center gap-2">
+            <span id="display-room-code" class="font-mono font-extrabold text-xl text-cyan-400 tracking-widest">-----</span>
+            <button id="btn-copy-room" onclick="copyRoomCode()" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 transition">
+              📋 複製
+            </button>
+            <button id="btn-show-qr" onclick="openQrInviteModal()" class="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-xs text-cyan-300 font-bold transition">
+              📱 QR 進房
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <span id="phase-indicator" class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 text-xs font-mono font-bold">
+            LOBBY
+          </span>
+          <button id="btn-leave-room" onclick="leaveRoom()"
+            class="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-bold transition">
+            離開房間
+          </button>
+        </div>
+      </div>
+
+      <!-- 主左右兩欄佈局 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- 左側主要舞台 (8 欄) -->
+        <div class="lg:col-span-8 bg-slate-900/80 border border-slate-800 rounded-3xl p-5 sm:p-7 shadow-2xl min-h-[440px] flex flex-col justify-center">
+
+          <!-- ========== 狀態 A：等待大廳 / 模式設定 ========== -->
+          <div id="panel-lobby" class="text-center space-y-4 animate-pop">
+            <div>
+              <h2 id="lobby-title" class="text-2xl sm:text-3xl font-black text-white">等待玩家加入...</h2>
+              <p id="lobby-subtitle" class="text-slate-400 text-sm mt-1">分享房號或 QR Code 讓朋友從任何裝置連線對戰</p>
+            </div>
+
+            <!-- 單機模式歷史最高分提示 -->
+            <div id="solo-best-banner" class="hidden max-w-md mx-auto px-4 py-2.5 rounded-2xl bg-indigo-500/10 border border-indigo-400/30 text-indigo-200 text-xs sm:text-sm font-medium"></div>
+
+            <!-- 線上對戰大廳 QR Code 邀請卡片 -->
+            <div id="lobby-qr-card" class="hidden max-w-xl mx-auto p-4 sm:p-5 rounded-3xl bg-slate-950/85 border border-cyan-500/45 flex flex-col sm:flex-row items-center gap-5 text-left shadow-xl shadow-cyan-500/10">
+              <div class="bg-white p-3 rounded-2xl shadow-lg shadow-cyan-500/15 shrink-0 cursor-pointer hover:scale-[1.03] transition" onclick="openQrInviteModal()" title="點擊放大顯示 QR Code">
+                <div id="lobby-qr-container" class="w-[176px] h-[176px] flex items-center justify-center"></div>
+              </div>
+              <div class="flex-1 min-w-0 text-center sm:text-left space-y-2">
+                <div class="flex flex-wrap justify-center sm:justify-start gap-1.5">
+                  <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span id="lobby-qr-live-count">目前房內 1 人，掃碼後自動入房</span>
+                  </div>
+                  <div id="lobby-qr-mode-badge" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-bold">
+                    ⏳ 偵測網址環境中...
+                  </div>
+                </div>
+                <div>
+                  <div class="text-xs font-bold text-cyan-300">📱 別人用手機掃描 QR Code 即可直接進房</div>
+                  <div class="font-mono font-black text-3xl text-white tracking-widest mt-0.5" id="lobby-qr-code-text">-----</div>
+                </div>
+                <p id="lobby-qr-url-note" class="text-[11px] text-slate-400 leading-relaxed">
+                  掃碼後免輸入房號，連線完成自動加入本場多人對戰。
+                </p>
+                <div class="flex flex-wrap justify-center sm:justify-start gap-2 pt-1">
+                  <button onclick="openQrInviteModal()" class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black transition">
+                    🔍 放大 / 設定網址
+                  </button>
+                  <button onclick="copyRoomInviteLink()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">
+                    🔗 複製邀請
+                  </button>
+                  <button onclick="downloadRoomQrImage()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">
+                    ⬇️ 下載圖片
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- AI 教學練習版專屬設定區 -->
+            <div id="tutorial-setup-box" class="hidden max-w-lg mx-auto text-left space-y-4 bg-slate-950/70 border border-amber-500/30 rounded-2xl p-4">
+              <div>
+                <div class="text-xs font-bold text-amber-300 mb-2">1️⃣ 選擇教學課程</div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <button onclick="selectTutorialLesson(1)" data-lesson="1"
+                    class="tut-lesson-btn p-2.5 rounded-xl border text-left transition bg-amber-500/20 border-amber-400 text-white">
+                    <div class="font-extrabold text-xs">第 1 課：新手入門</div>
+                    <div class="text-[11px] text-slate-300 mt-0.5">6 題基礎引導</div>
+                  </button>
+                  <button onclick="selectTutorialLesson(2)" data-lesson="2"
+                    class="tut-lesson-btn p-2.5 rounded-xl border text-left transition bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500">
+                    <div class="font-extrabold text-xs">第 2 課：陷阱特訓</div>
+                    <div class="text-[11px] text-slate-400 mt-0.5">10 題易混淆陷阱</div>
+                  </button>
+                  <button onclick="selectTutorialLesson(3)" data-lesson="3"
+                    class="tut-lesson-btn p-2.5 rounded-xl border text-left transition bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500">
+                    <div class="font-extrabold text-xs">第 3 課：自由綜合</div>
+                    <div class="text-[11px] text-slate-400 mt-0.5">12 題隨機演練</div>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div class="text-xs font-bold text-amber-300 mb-2">2️⃣ 作答節奏</div>
+                <div class="grid grid-cols-3 gap-2">
+                  <button onclick="selectTutorialPace(0)" data-pace="0"
+                    class="tut-pace-btn py-2 px-2 rounded-xl border text-xs font-bold transition bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500">
+                    🐢 不限時
+                  </button>
+                  <button onclick="selectTutorialPace(6)" data-pace="6"
+                    class="tut-pace-btn py-2 px-2 rounded-xl border text-xs font-bold transition bg-amber-500/20 border-amber-400 text-amber-200">
+                    ⏱️ 6 秒暖身
+                  </button>
+                  <button onclick="selectTutorialPace(4)" data-pace="4"
+                    class="tut-pace-btn py-2 px-2 rounded-xl border text-xs font-bold transition bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500">
+                    🔥 4 秒實戰
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-300">
+                <label class="flex items-center gap-2 cursor-pointer select-none">
+                  <input id="chk-tut-hint" type="checkbox" checked class="w-4 h-4 accent-amber-400 rounded" />
+                  <span>💡 開啟 AI 題前提示</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer select-none">
+                  <input id="chk-tut-ai" type="checkbox" checked class="w-4 h-4 accent-amber-400 rounded" />
+                  <span>🤖 啟用 AI 陪練助教</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- 房主 / 單機 / 教學啟動控制 -->
+            <div id="host-controls" class="max-w-md mx-auto space-y-3 pt-1">
+              <div id="qcount-wrapper" class="flex items-center justify-center gap-3">
+                <label for="select-qcount" class="text-xs font-bold text-slate-400">本局題數：</label>
+                <select id="select-qcount" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm font-bold focus:border-cyan-400 focus:outline-none">
+                  <option value="10">10 題（快速局）</option>
+                  <option value="15" selected>15 題（標準局）</option>
+                  <option value="20">20 題（進階局）</option>
+                  <option value="30">30 題（馬拉松）</option>
+                </select>
+              </div>
+
+              <!-- 房內 / 單機 / 教學同步開關：要不要有其他語言陷阱題 -->
+              <div id="trap-toggle-wrapper">
+                <button id="btn-lobby-toggle-traps" type="button" onclick="toggleOtherLangTraps()"
+                  class="w-full px-4 py-2.5 rounded-2xl border transition flex items-center justify-between gap-3 text-left bg-rose-500/10 hover:bg-rose-500/20 border-rose-400/40">
+                  <div class="min-w-0">
+                    <div class="text-xs font-extrabold text-white flex items-center gap-1.5">
+                      <span id="lobby-trap-icon">🐍</span>
+                      <span>其他語言陷阱題（C++ / Python）</span>
+                    </div>
+                    <div id="lobby-trap-desc" class="text-[11px] text-slate-300 mt-0.5">
+                      開啟中：混入 C++ / Python 關鍵字作為陷阱題
+                    </div>
+                  </div>
+                  <span id="lobby-trap-pill" class="px-2.5 py-1 rounded-full text-[11px] font-black font-mono shrink-0 bg-rose-500 text-white">
+                    ON 開啟
+                  </span>
+                </button>
+              </div>
+
+              <button id="btn-start-game" onclick="startGame()"
+                class="blitz-btn w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-black text-lg shadow-xl shadow-emerald-500/20">
+                🚀 開始搶答大戰！
+              </button>
+            </div>
+
+            <!-- 訪客等待訊息 -->
+            <div id="guest-waiting-msg" class="hidden max-w-md mx-auto p-4 rounded-2xl bg-slate-800/80 border border-cyan-500/30 text-slate-200 text-sm space-y-3">
+              <div class="font-bold text-cyan-300">✅ 已成功掃碼／連線進房！等待房主開始對戰...</div>
+              <div id="guest-trap-mode-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs font-bold">
+                🐍 本房題庫：含 C++ / Python 其他語言陷阱題
+              </div>
+              <div class="flex gap-2 pt-1">
+                <input id="guest-lobby-nickname" type="text" maxlength="14" placeholder="修改你的遊戲暱稱"
+                  class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 focus:outline-none text-xs text-white font-semibold" />
+                <button onclick="updateGuestNickname()" class="px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black transition shrink-0">
+                  更新暱稱
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ========== 狀態 B：3-2-1 開賽倒數 ========== -->
+          <div id="panel-countdown" class="hidden text-center py-12 space-y-4 animate-pop">
+            <div id="countdown-label" class="inline-block px-3.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 font-mono text-xs font-bold tracking-wider uppercase">
+              READY TO BLITZ
+            </div>
+            <div id="countdown-number" class="font-mono font-black text-7xl sm:text-8xl text-white drop-shadow-[0_0_24px_rgba(34,211,238,0.45)]">
+              3
+            </div>
+            <p class="text-slate-400 text-sm">雙手就位！[A / ←] 標準 C，[D / →] 陷阱／非關鍵字</p>
+          </div>
+
+          <!-- ========== 狀態 C：作答搶答畫面 ========== -->
+          <div id="panel-question" class="hidden space-y-5 animate-pop">
+            <!-- 題號、連勝與倒數計時器列 -->
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-2">
+                <span id="q-progress-text" class="px-3 py-1 rounded-xl bg-slate-950 border border-slate-700 font-mono text-xs sm:text-sm font-extrabold text-slate-200">
+                  Q 1 / 15
+                </span>
+                <span id="q-streak-badge" class="hidden px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 font-mono text-xs font-extrabold">
+                  🔥 2 連勝
+                </span>
+              </div>
+
+              <div id="timer-circle-wrap" class="px-3.5 py-1.5 rounded-2xl bg-slate-950 border border-slate-700 flex items-center gap-2 font-mono transition-colors">
+                <span class="text-xs text-slate-400">⏱</span>
+                <span id="timer-circle-text" class="font-extrabold text-base text-cyan-400 min-w-[44px] text-right">4.0s</span>
+              </div>
+            </div>
+
+            <!-- 進度條 -->
+            <div class="w-full h-2.5 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
+              <div id="timer-bar-fill" class="h-full w-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-none"></div>
+            </div>
+
+            <!-- 中央關鍵字卡片 -->
+            <div class="py-8 sm:py-10 px-4 rounded-3xl bg-slate-950/90 border border-slate-800 text-center relative overflow-hidden">
+              <div class="text-[11px] font-mono text-slate-500 uppercase tracking-widest mb-2">
+                IS THIS A STANDARD C KEYWORD?
+              </div>
+              <div id="q-word-display" class="font-mono font-black text-4xl sm:text-6xl text-white tracking-tight break-all">
+                volatile
+              </div>
+            </div>
+
+            <!-- AI 教學題前提示框 -->
+            <div id="tut-hint-box" class="hidden px-4 py-3 rounded-2xl bg-amber-500/10 border border-amber-400/35 text-amber-200 text-xs sm:text-sm flex items-start gap-2.5">
+              <span class="text-base shrink-0">💡</span>
+              <div>
+                <span class="font-bold text-amber-300">AI 思考提示：</span>
+                <span id="tut-hint-text"></span>
+              </div>
+            </div>
+
+            <!-- 搶答雙按鈕 -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <button id="btn-ans-c" onclick="submitAnswer('c')"
+                class="blitz-btn py-5 px-5 rounded-2xl bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 font-black text-lg sm:text-xl shadow-lg shadow-emerald-500/20 border-b-4 border-emerald-800 flex flex-col items-center justify-center gap-1">
+                <span>✅ 是標準 C 關鍵字</span>
+                <span class="text-xs font-mono opacity-80">[ A / ← ]</span>
+              </button>
+
+              <button id="btn-ans-trap" onclick="submitAnswer('trap')"
+                class="blitz-btn py-5 px-5 rounded-2xl bg-gradient-to-b from-rose-500 to-rose-600 hover:from-rose-400 hover:to-rose-500 text-white font-black text-lg sm:text-xl shadow-lg shadow-rose-500/20 border-b-4 border-rose-800 flex flex-col items-center justify-center gap-1">
+                <span id="btn-ans-trap-label">⚠️ 不是！（C++ / Python 陷阱）</span>
+                <span class="text-xs font-mono opacity-85">[ D / → ]</span>
+              </button>
+            </div>
+
+            <!-- 作答後等待狀態列 -->
+            <div id="ans-status-banner" class="hidden text-center py-2.5 px-4 rounded-2xl bg-slate-800/80 border border-slate-700 text-sm font-bold text-cyan-300"></div>
+          </div>
+
+          <!-- ========== 狀態 D：單題揭曉解析 ========== -->
+          <div id="panel-reveal" class="hidden space-y-4 animate-pop">
+            <!-- 關鍵字與歸屬語言 -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+              <div class="flex items-center gap-3 flex-wrap">
+                <span id="reveal-word" class="font-mono font-black text-3xl sm:text-4xl text-white">volatile</span>
+                <span id="reveal-lang-badge" class="px-3 py-1 rounded-full text-xs font-bold">標準 C</span>
+              </div>
+              <div id="reveal-personal-badge" class="px-3 py-1 rounded-full text-xs font-extrabold"></div>
+            </div>
+
+            <!-- 個人本題得分拆解 -->
+            <div class="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div id="reveal-score-delta" class="font-mono font-black text-2xl sm:text-3xl text-emerald-400">+210 分</div>
+              <div id="reveal-score-detail" class="text-xs sm:text-sm text-slate-300 font-mono"></div>
+            </div>
+
+            <!-- 關鍵字解析（AI 教學模式會隱藏此段，改整合進下方醒目的 AI 教練解析框） -->
+            <p id="reveal-note" class="text-slate-200 text-sm sm:text-base leading-relaxed px-1"></p>
+
+            <!-- AI 教學練習版專屬：整合式 AI 教練解析框 -->
+            <div id="tut-coach-box" class="hidden p-4 rounded-2xl bg-amber-950/35 border border-amber-400/45 text-amber-100 text-sm sm:text-base leading-relaxed space-y-2">
+              <div id="tut-coach-text"></div>
+            </div>
+
+            <!-- 本題玩家 / AI 作答速報 -->
+            <div id="reveal-round-summary" class="space-y-1.5"></div>
+
+            <!-- 下一題操作區 -->
+            <div class="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div id="reveal-auto-hint" class="text-xs text-slate-400 font-mono">
+                即將進入下一題...
+              </div>
+              <button id="btn-next-question" onclick="skipRevealInSolo()"
+                class="hidden blitz-btn w-full sm:w-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-indigo-500 hover:from-cyan-400 hover:to-indigo-400 text-slate-950 font-black text-sm shadow-lg">
+                ⏭️ 下一題 [Space / Enter]
+              </button>
+            </div>
+          </div>
+
+          <!-- ========== 狀態 E：終局結算與錯題複習 ========== -->
+          <div id="panel-gameover" class="hidden space-y-5 animate-pop">
+            <div class="text-center space-y-1.5">
+              <div id="solo-new-best-badge" class="hidden inline-block px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-black tracking-wider mb-1">
+                🏆 NEW PERSONAL BEST!
+              </div>
+              <h2 id="gameover-title" class="text-2xl sm:text-3xl font-black text-white">比賽結束！</h2>
+              <p id="gameover-subtitle" class="text-slate-400 text-sm"></p>
+            </div>
+
+            <!-- 頒獎台 / 個人成績概覽 -->
+            <div id="gameover-podium" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+
+            <!-- 詳細數據卡 -->
+            <div id="gameover-stats-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center"></div>
+
+            <!-- 錯題與超時複習清單 -->
+            <div id="review-section" class="hidden space-y-2.5">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-extrabold text-rose-300 flex items-center gap-1.5">
+                  <span>📝</span> 本局錯題與超時複習清單
+                </h3>
+                <span id="review-count" class="text-xs font-mono text-slate-400"></span>
+              </div>
+              <div id="review-list" class="space-y-2 max-h-60 overflow-y-auto pr-1"></div>
+            </div>
+
+            <!-- 賽後按鈕 -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              <button id="btn-play-again" onclick="playAgain()"
+                class="blitz-btn py-3.5 px-5 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-black text-base shadow-lg">
+                🔄 再玩一局
+              </button>
+              <button onclick="leaveRoom()"
+                class="py-3.5 px-5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-base transition">
+                🏠 返回首頁
+              </button>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- 右側資訊欄 (4 欄) -->
+        <aside class="lg:col-span-4 space-y-4">
+
+          <!-- 右側 A：MQTT 線上即時排行榜 -->
+          <div id="sidebar-leaderboard" class="bg-slate-900/80 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xl">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-extrabold text-sm text-white flex items-center gap-2">
+                <span>🏆</span> 即時排行榜
+              </h3>
+              <span id="player-count-badge" class="px-2 py-0.5 rounded-full bg-slate-800 text-cyan-300 font-mono text-xs font-bold">
+                1 人
+              </span>
+            </div>
+            <div id="leaderboard-list" class="space-y-2 max-h-[420px] overflow-y-auto pr-1"></div>
+          </div>
+
+          <!-- 右側 B：個人單機即時數據 + 本機 Top 10 -->
+          <div id="sidebar-solo" class="hidden space-y-4">
+            <div class="bg-slate-900/80 border border-indigo-500/30 rounded-3xl p-4 sm:p-5 shadow-xl space-y-3">
+              <h3 class="font-extrabold text-sm text-indigo-200 flex items-center gap-2">
+                <span>📊</span> 本局即時數據
+              </h3>
+              <div class="grid grid-cols-2 gap-2.5 text-center">
+                <div class="p-2.5 rounded-2xl bg-slate-950/80 border border-slate-800">
+                  <div class="text-[11px] text-slate-400">目前總分</div>
+                  <div id="solo-live-score" class="font-mono font-black text-xl text-cyan-400">0</div>
+                </div>
+                <div class="p-2.5 rounded-2xl bg-slate-950/80 border border-slate-800">
+                  <div class="text-[11px] text-slate-400">最高連勝</div>
+                  <div id="solo-live-streak" class="font-mono font-black text-xl text-amber-400">0</div>
+                </div>
+                <div class="p-2.5 rounded-2xl bg-slate-950/80 border border-slate-800">
+                  <div class="text-[11px] text-slate-400">答對率</div>
+                  <div id="solo-live-acc" class="font-mono font-black text-xl text-emerald-400">0%</div>
+                </div>
+                <div class="p-2.5 rounded-2xl bg-slate-950/80 border border-slate-800">
+                  <div class="text-[11px] text-slate-400">平均反應</div>
+                  <div id="solo-live-rt" class="font-mono font-black text-xl text-indigo-300">--</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xl">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="font-extrabold text-sm text-white flex items-center gap-2">
+                  <span>🥇</span> 本機 Top 10 紀錄
+                </h3>
+                <button id="btn-clear-solo" onclick="clearSoloRecords()" class="text-[11px] text-slate-400 hover:text-rose-400 transition">
+                  清除紀錄
+                </button>
+              </div>
+              <div id="solo-top10-list" class="space-y-1.5 max-h-64 overflow-y-auto pr-1 text-xs"></div>
+            </div>
+          </div>
+
+          <!-- 右側 C：AI 教學練習版專屬（AI 助教對照 + 速查小抄） -->
+          <div id="sidebar-tutorial" class="hidden space-y-4">
+            <!-- AI 陪練即時比對 -->
+            <div id="tut-ai-live-box" class="bg-slate-900/80 border border-amber-500/35 rounded-3xl p-4 shadow-xl space-y-2.5">
+              <div class="flex items-center justify-between">
+                <h3 class="font-extrabold text-sm text-amber-200 flex items-center gap-1.5">
+                  <span>🤖</span> AI 陪練助教對照
+                </h3>
+                <span class="text-[11px] font-mono text-slate-400">即時分數</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2 text-center">
+                <div class="p-2.5 rounded-2xl bg-slate-950/80 border border-slate-800">
+                  <div class="text-[11px] text-slate-400">你的分數</div>
+                  <div id="tut-my-score" class="font-mono font-black text-xl text-emerald-400">0</div>
+                </div>
+                <div class="p-2.5 rounded-2xl bg-slate-950/80 border border-slate-800">
+                  <div class="text-[11px] text-slate-400">AI 助教</div>
+                  <div id="tut-ai-score" class="font-mono font-black text-xl text-amber-400">0</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- C / C++ / Python 辨識速查小抄 -->
+            <div class="bg-slate-900/80 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xl space-y-3">
+              <h3 id="cheat-sheet-title" class="font-extrabold text-sm text-white flex items-center gap-2">
+                <span>📖</span> C / C++ / Python 辨識速查小抄
+              </h3>
+              <div class="space-y-2.5 text-xs leading-relaxed">
+                <div class="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30">
+                  <div class="font-extrabold text-emerald-300 mb-1">✅ 標準 C 常見特徵</div>
+                  <p class="text-slate-300">
+                    全小寫為主（除 C99 <code class="font-mono text-emerald-200">_Bool</code>）。包含型別與底層記憶體：<code class="font-mono text-emerald-200">struct / union / enum / typedef / sizeof / volatile / restrict / register / extern / goto</code>。
+                  </p>
+                </div>
+                <div id="cheat-other-lang-cpp" class="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30">
+                  <div class="font-extrabold text-rose-300 mb-1">⚠️ C++ 專屬陷阱特徵</div>
+                  <p class="text-slate-300">
+                    物件導向、記憶體配置、例外與泛型：<code class="font-mono text-rose-200">class / public / private / virtual / template / namespace / new / delete / nullptr / try / catch / bool / constexpr</code>。
+                  </p>
+                </div>
+                <div id="cheat-other-lang-py" class="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30">
+                  <div class="font-extrabold text-amber-300 mb-1">🐍 Python 專屬陷阱特徵</div>
+                  <p class="text-slate-300">
+                    腳本語法與首字大寫常數：<code class="font-mono text-amber-200">def / elif / lambda / import / pass / yield / with / None / True / False / async / await / global / nonlocal</code>。
+                  </p>
+                </div>
+                <div id="cheat-pure-c-nonkw" class="hidden p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/30">
+                  <div class="font-extrabold text-cyan-300 mb-1">🔍 純 C 非關鍵字常見陷阱</div>
+                  <p class="text-slate-300">
+                    前處理指令、標準庫函式與巨集都<strong>不是</strong>關鍵字：<code class="font-mono text-cyan-200">include / define / ifdef / pragma / main / printf / scanf / malloc / free / NULL / EOF / FILE / size_t / assert</code>。
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 底部可展開：MQTT 封包監控台 ==================== -->
+  <div id="mqtt-log-panel" class="hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 border-t border-cyan-500/40 backdrop-blur-md shadow-2xl">
+    <div class="max-w-6xl mx-auto px-4 py-2.5 flex items-center justify-between border-b border-slate-800">
+      <div class="flex items-center gap-2 text-xs font-mono font-bold text-cyan-300">
+        <span>📡 MQTT LIVE PACKET MONITOR</span>
+        <span id="mqtt-broker-label" class="text-slate-500 hidden sm:inline"></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="clearMqttLog()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 transition">清空</button>
+        <button onclick="toggleMqttLogPanel()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 transition">收合 ✕</button>
+      </div>
+    </div>
+    <div id="mqtt-log-body" class="max-w-6xl mx-auto px-4 py-2 h-44 overflow-y-auto font-mono text-[11px] space-y-1 text-slate-300"></div>
+  </div>
+
+  <!-- ==================== Modal 1：MQTT Broker 設定 ==================== -->
+  <div id="modal-settings" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 animate-pop">
+      <div class="flex items-center justify-between">
+        <h3 class="font-black text-lg text-white">⚙️ MQTT Broker 設定</h3>
+        <button onclick="closeSettingsModal()" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition">✕</button>
+      </div>
+      <div class="space-y-2">
+        <label class="text-xs font-bold text-slate-400">WebSocket Broker URL</label>
+        <input id="input-broker-url" type="text"
+          class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 focus:outline-none font-mono text-xs text-white" />
+      </div>
+      <div class="space-y-1.5">
+        <div class="text-xs font-bold text-slate-400">快速切換公開節點：</div>
+        <div class="grid grid-cols-1 gap-1.5 text-xs">
+          <button onclick="setBrokerPreset('wss://broker.emqx.io:8084/mqtt')" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-left font-mono text-cyan-300 transition">
+            EMQX 公開節點 (wss://broker.emqx.io:8084/mqtt)
+          </button>
+          <button onclick="setBrokerPreset('wss://broker.hivemq.com:8884/mqtt')" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-left font-mono text-indigo-300 transition">
+            HiveMQ 公開節點 (wss://broker.hivemq.com:8884/mqtt)
+          </button>
+          <button onclick="setBrokerPreset('wss://test.mosquitto.org:8081')" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-left font-mono text-emerald-300 transition">
+            Mosquitto 測試節點 (wss://test.mosquitto.org:8081)
+          </button>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeSettingsModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition">取消</button>
+        <button onclick="saveBrokerSettings()" class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black transition">套用並重新連線</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== Modal 2：各模式玩法展示影片播放器 ==================== -->
+  <div id="modal-demo-video" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+    <div class="w-full max-w-4xl bg-slate-900 border border-indigo-500/40 rounded-3xl p-4 sm:p-6 shadow-2xl space-y-4 animate-pop my-auto">
+      <!-- 標題與關閉 -->
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-xl">🎬</span>
+          <div>
+            <h3 class="font-black text-base sm:text-lg text-white">各模式玩法展示影片（純遊玩實戰精華）</h3>
+            <p class="text-[11px] text-slate-400">10 秒雙回合實戰演示，支援時間軸拖曳、倍速切換與匯出 `.webm`</p>
+          </div>
+        </div>
+        <button onclick="closeDemoVideoModal()" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition shrink-0">✕</button>
+      </div>
+
+      <!-- 模式分頁切換 -->
+      <div class="grid grid-cols-3 gap-2">
+        <button onclick="switchDemoMode('mqtt')" data-demo-tab="mqtt"
+          class="demo-tab-btn py-2.5 px-3 rounded-2xl border text-xs sm:text-sm font-extrabold transition">
+          🌐 MQTT 線上對戰
+        </button>
+        <button onclick="switchDemoMode('solo')" data-demo-tab="solo"
+          class="demo-tab-btn py-2.5 px-3 rounded-2xl border text-xs sm:text-sm font-extrabold transition">
+          🖥️ 個人單機模式
+        </button>
+        <button onclick="switchDemoMode('tutorial')" data-demo-tab="tutorial"
+          class="demo-tab-btn py-2.5 px-3 rounded-2xl border text-xs sm:text-sm font-extrabold transition">
+          🎓 AI 教學練習版
+        </button>
+      </div>
+
+      <!-- 16:9 Canvas 影片畫面 -->
+      <div id="demo-stage-wrap" class="relative w-full aspect-video rounded-2xl overflow-hidden bg-slate-950 border border-slate-700 shadow-inner">
+        <canvas id="demo-canvas" class="block w-full h-full"></canvas>
+      </div>
+
+      <!-- 動態旁白字幕 -->
+      <div id="demo-caption" class="px-4 py-2.5 rounded-2xl bg-slate-950/80 border border-slate-800 text-xs sm:text-sm text-cyan-200 font-medium text-center"></div>
+
+      <!-- 播放器控制列 -->
+      <div class="space-y-2.5 bg-slate-950/60 border border-slate-800 rounded-2xl p-3">
+        <!-- 時間軸進度條 -->
+        <div class="flex items-center gap-3">
+          <span id="demo-time-label" class="font-mono text-xs text-slate-300 min-w-[78px]">0.0s / 10.0s</span>
+          <input id="demo-scrubber" type="range" min="0" max="10" step="0.05" value="0" oninput="onDemoScrub(this.value)"
+            class="flex-1 accent-cyan-400 cursor-pointer h-1.5 rounded-lg bg-slate-800" />
+        </div>
+
+        <!-- 控制按鈕列 -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="demo-btn-play" onclick="toggleDemoPlay()"
+              class="px-3.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black transition">
+              ⏸ 暫停
+            </button>
+            <button onclick="replayDemo()"
+              class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition">
+              ↺ 重播
+            </button>
+            <button id="demo-btn-speed" onclick="cycleDemoSpeed()"
+              class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono text-xs font-bold transition">
+              1.0x
+            </button>
+            <button id="demo-btn-autoloop" onclick="toggleDemoAutoLoop()"
+              class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition">
+              🔁 連續輪播：開
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="demo-btn-export" onclick="exportDemoWebm()"
+              class="px-3 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs font-bold transition">
+              ⬇️ 下載 .webm
+            </button>
+            <button id="demo-btn-launch" onclick="launchCurrentDemoMode()"
+              class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black transition">
+              🚀 立即體驗此模式
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 模式三大亮點卡 -->
+      <div id="demo-highlights" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+    </div>
+  </div>
+
+  <!-- ==================== Modal 3：房間 QR Code 邀請視窗 ==================== -->
+  <div id="modal-qr-invite" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-md bg-slate-900 border border-cyan-500/50 rounded-3xl p-5 sm:p-6 shadow-2xl text-center space-y-4 animate-pop my-auto">
+      <div class="flex items-center justify-between gap-2">
+        <div class="text-left">
+          <h3 class="font-black text-lg text-white flex items-center gap-2">📱 掃描 QR Code 直接進房</h3>
+          <p class="text-[11px] text-slate-400">朋友用手機相機掃描即可免輸房號直接加入多人對戰</p>
+        </div>
+        <button onclick="closeQrInviteModal()" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition shrink-0">✕</button>
+      </div>
+
+      <!-- 大尺寸高對比 QR Code -->
+      <div class="inline-block bg-white p-4 rounded-3xl shadow-xl shadow-cyan-500/20 mx-auto">
+        <div id="modal-qr-container" class="w-[248px] h-[248px] flex items-center justify-center"></div>
+      </div>
+
+      <!-- 房號與即時入房名單 -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-center gap-3">
+          <span class="text-xs font-mono text-slate-400 uppercase tracking-widest">ROOM</span>
+          <span id="modal-qr-room-code" class="font-mono font-black text-3xl text-cyan-400 tracking-widest">-----</span>
+        </div>
+
+        <div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-1.5">
+          <div id="modal-qr-live-count" class="text-xs font-bold text-emerald-400">👥 目前房內人數：1 人（等待朋友掃碼加入...）</div>
+          <div id="modal-qr-players" class="flex flex-wrap justify-center gap-1.5 text-[11px]"></div>
+        </div>
+
+        <div id="modal-qr-hint" class="p-3 rounded-2xl border text-[11px] text-left leading-relaxed"></div>
+      </div>
+
+      <!-- 自訂分享網址（方便預覽或本機檔案部署時指向公開連結） -->
+      <details id="modal-qr-url-details" class="text-left bg-slate-950/70 border border-slate-800 rounded-2xl p-3">
+        <summary class="text-xs font-bold text-slate-300 cursor-pointer select-none flex items-center justify-between">
+          <span>🌐 手機掃碼網址設定（必填公開 https:// 或區網 IP）</span>
+          <span class="text-[10px] text-cyan-400">展開 / 收合</span>
+        </summary>
+        <div class="mt-2.5 space-y-2">
+          <div id="modal-qr-encoded-preview" class="text-[10px] font-mono text-slate-300 break-all bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-800"></div>
+          <div class="flex gap-1.5">
+            <input id="input-custom-share-url" type="url" placeholder="例：https://yourname.github.io/ckey/index.html"
+              class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 focus:outline-none text-xs font-mono text-white" />
+            <button onclick="saveCustomShareUrl()" class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black transition shrink-0">
+              更新 QR
+            </button>
+          </div>
+          <div class="flex items-center justify-between text-[10px] text-slate-400 leading-relaxed">
+            <span>將此單檔部署至 GitHub Pages / Netlify Drop，或填入同 Wi-Fi 區網網址（不可填 localhost），手機即可一掃直開網頁！</span>
+            <button onclick="resetCustomShareUrl()" class="text-slate-400 hover:text-rose-300 underline shrink-0 ml-2">重設預設</button>
+          </div>
+        </div>
+      </details>
+
+      <!-- 操作按鈕 -->
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button onclick="copyRoomInviteLink()" class="py-2.5 px-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-bold transition">
+          🔗 複製邀請連結
+        </button>
+        <button onclick="downloadRoomQrImage()" class="py-2.5 px-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-200 text-xs font-bold transition">
+          ⬇️ 下載 QR 圖片
+        </button>
+      </div>
+      <button id="modal-qr-start-btn" onclick="startFromQrModal()"
+        class="hidden blitz-btn w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-black text-sm shadow-lg">
+        🚀 人都到齊了，開始搶答大戰！
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== Modal 4：QR Code 相機 / 圖片掃碼進房 ==================== -->
+  <div id="modal-qr-scanner" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-cyan-500/40 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 animate-pop">
+      <div class="flex items-center justify-between">
+        <h3 class="font-black text-lg text-white flex items-center gap-2">📷 掃描 QR Code 進房</h3>
+        <button onclick="closeQrScannerModal()" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition">✕</button>
+      </div>
+
+      <!-- 相機即時掃描框 -->
+      <div class="relative rounded-2xl overflow-hidden bg-slate-950 border border-slate-700 aspect-square w-full max-h-[320px] mx-auto flex items-center justify-center">
+        <video id="qr-scanner-video" class="w-full h-full object-cover hidden" playsinline muted></video>
+        <canvas id="qr-scanner-canvas" class="hidden"></canvas>
+
+        <!-- 掃描瞄準框 -->
+        <div id="qr-scanner-overlay" class="hidden pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div class="relative w-52 h-52 rounded-2xl border-2 border-cyan-400/80 shadow-[0_0_0_9999px_rgba(2,6,23,0.45)]">
+            <div class="qr-scan-laser absolute left-2 right-2 h-0.5 bg-cyan-400 shadow-[0_0_12px_#22d3ee]"></div>
+          </div>
+        </div>
+
+        <!-- 鏡頭未啟用 / 權限提示畫面 -->
+        <div id="qr-scanner-placeholder" class="p-6 text-center space-y-2">
+          <div class="text-4xl">📸</div>
+          <div id="qr-scanner-status" class="text-sm font-bold text-slate-200">正在啟動相機鏡頭...</div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            請允許瀏覽器存取相機，或點擊下方按鈕直接上傳 QR Code 圖片掃描進房。
+          </p>
+        </div>
+      </div>
+
+      <!-- 操作按鈕 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <button onclick="switchScannerCamera()" class="py-2.5 px-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition">
+          🔄 切換前後鏡頭
+        </button>
+        <label class="py-2.5 px-3 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-xs font-bold text-center cursor-pointer transition">
+          🖼️ 上傳 QR 圖片掃描
+          <input id="qr-file-input" type="file" accept="image/*" class="hidden" onchange="handleQrImageUpload(event)" />
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 完整遊戲與連線腳本 ==================== -->
+  <script>
+    // =========================================================================
+    // 1. 完整題庫（36 個標準 C 關鍵字 + 23 個 C++ 陷阱 + 19 個 Python 陷阱）
+    // =========================================================================
+    const QUESTION_BANK = [
+      // --- 標準 C 關鍵字 (36) ---
+      { word: 'auto', type: 'c', lang: '標準 C', hint: '早期用於宣告區域自動變數，C 與 C++ 皆有此字。', note: '標準 C 儲存類別關鍵字（ANSI C89），表示區域變數的生命週期隨區塊自動配置與釋放。' },
+      { word: 'break', type: 'c', lang: '標準 C', hint: '常用來跳出迴圈或 switch 分支。', note: '標準 C 流程控制關鍵字，用來立即跳出最內層的迴圈或 switch 敘述。' },
+      { word: 'case', type: 'c', lang: '標準 C', hint: '總是和 switch 一起成對出現。', note: '標準 C 分支標籤關鍵字，用於 switch 區塊中比對常數條件。' },
+      { word: 'char', type: 'c', lang: '標準 C', hint: '佔用 1 byte 的基本字元資料型別。', note: '標準 C 基本資料型別關鍵字，用來儲存單一字元或小範圍整數（1 byte）。' },
+      { word: 'const', type: 'c', lang: '標準 C', hint: '用來修飾變數使其唯讀不可修改。', note: '標準 C 型別限定詞，宣告變數或指標所指資料為唯讀常數。' },
+      { word: 'continue', type: 'c', lang: '標準 C', hint: '略過本次迴圈剩餘程式碼，直接進入下一輪。', note: '標準 C 迴圈控制關鍵字，提前結束本次疊代並跳至下一次條件判斷。' },
+      { word: 'default', type: 'c', lang: '標準 C', hint: '在 switch 中所有 case 都不符合時的保底分支。', note: '標準 C 關鍵字，用於 switch 敘述中處理所有未匹配的預設情況。' },
+      { word: 'do', type: 'c', lang: '標準 C', hint: '與 while 搭配，保證迴圈主體至少執行一次。', note: '標準 C 迴圈關鍵字，與 while 組成後測式迴圈（do...while）。' },
+      { word: 'double', type: 'c', lang: '標準 C', hint: '64 位元倍精度浮點數型別。', note: '標準 C 基本資料型別，代表雙倍精度浮點數（通常為 8 bytes）。' },
+      { word: 'else', type: 'c', lang: '標準 C', hint: '搭配 if 使用，條件不成立時執行。', note: '標準 C 條件分支關鍵字，與 if 搭配構成二擇一條件判斷。' },
+      { word: 'enum', type: 'c', lang: '標準 C', hint: '定義一組有名稱的整數常數集合。', note: '標準 C 列舉型別關鍵字，用來為一組相關整數常數賦予可讀名稱。' },
+      { word: 'extern', type: 'c', lang: '標準 C', hint: '跨檔案引用其他 .c 檔定義的全域變數或函式。', note: '標準 C 儲存類別關鍵字，宣告符號定義在外部編譯單元（其他檔案）。' },
+      { word: 'float', type: 'c', lang: '標準 C', hint: '32 位元單精度浮點數型別。', note: '標準 C 基本資料型別，代表單精度浮點數（通常為 4 bytes）。' },
+      { word: 'for', type: 'c', lang: '標準 C', hint: '最常見的計數型迴圈關鍵字。', note: '標準 C 迴圈關鍵字，將初始值、條件與遞增寫在同一個迴圈標頭。' },
+      { word: 'goto', type: 'c', lang: '標準 C', hint: '無條件跳轉至同函式內的指定標籤。', note: '標準 C 跳轉關鍵字，在底層錯誤清理（如 Linux Kernel）中相當常見。' },
+      { word: 'if', type: 'c', lang: '標準 C', hint: '所有程式語言最核心的條件判斷字。', note: '標準 C 條件分支關鍵字，當括號內運算式非零時執行對應區塊。' },
+      { word: 'inline', type: 'c', lang: '標準 C (C99)', hint: 'C99 正式納入，建議編譯器展開小型函式減少呼叫開銷。', note: 'C99 標準正式加入的函式修飾詞，建議編譯器將函式內聯展開以提升效能。' },
+      { word: 'int', type: 'c', lang: '標準 C', hint: '最基礎的整數型別，main() 回傳值常寫它。', note: '標準 C 最核心的整數資料型別關鍵字。' },
+      { word: 'long', type: 'c', lang: '標準 C', hint: '用來擴充整數或浮點數的位元寬度。', note: '標準 C 型別修飾詞，用於宣告長整數（long / long long）或長雙精度浮點數。' },
+      { word: 'register', type: 'c', lang: '標準 C', hint: '建議編譯器將頻繁使用的變數放進 CPU 暫存器。', note: '標準 C 儲存類別關鍵字，提示編譯器優先將變數配置於 CPU 暫存器中（不可取址）。' },
+      { word: 'restrict', type: 'c', lang: '標準 C (C99)', hint: 'C99 獨有且 C++ 標準反而沒有的指標最佳化關鍵字！', note: 'C99 標準關鍵字，承諾該指標是存取其所指記憶體的唯一管道，方便編譯器最佳化。' },
+      { word: 'return', type: 'c', lang: '標準 C', hint: '結束函式執行並將結果回傳給呼叫端。', note: '標準 C 函式回傳關鍵字，立即離開目前函式並可選擇帶回一個值。' },
+      { word: 'short', type: 'c', lang: '標準 C', hint: '較短位元寬度的整數修飾詞（通常 2 bytes）。', note: '標準 C 型別修飾詞，宣告短整數（short int）以節省記憶體空間。' },
+      { word: 'signed', type: 'c', lang: '標準 C', hint: '明確指定整數或 char 具有正負號。', note: '標準 C 型別修飾詞，宣告帶正負號的整數型別（與 unsigned 相對）。' },
+      { word: 'sizeof', type: 'c', lang: '標準 C', hint: '在編譯期計算型別或變數佔用多少 bytes 的運算子。', note: '標準 C 關鍵字兼運算子，回傳型別或物件在記憶體中佔用的位元組大小（size_t）。' },
+      { word: 'static', type: 'c', lang: '標準 C', hint: '可延長區域變數壽命，或限制函式僅在目前檔案可見。', note: '標準 C 儲存類別關鍵字，控制變數的靜態生命週期或內部連結性（檔案私有）。' },
+      { word: 'struct', type: 'c', lang: '標準 C', hint: '將多種不同型別欄位打包成複合資料結構。', note: '標準 C 結構關鍵字，用來組合多個不同型別的成員成為自訂複合型別。' },
+      { word: 'switch', type: 'c', lang: '標準 C', hint: '依據整數運算式的值進行多路分支選擇。', note: '標準 C 多重分支關鍵字，搭配 case 與 default 簡化多個等值判斷。' },
+      { word: 'typedef', type: 'c', lang: '標準 C', hint: '幫複雜的型別或指標宣告取一個簡短別名。', note: '標準 C 型別別名關鍵字，常見於替 struct 或函式指標定義更易讀的名稱。' },
+      { word: 'union', type: 'c', lang: '標準 C', hint: '所有成員共用同一塊記憶體空間的複合型別。', note: '標準 C 聯合型別關鍵字，所有欄位重疊使用同一段記憶體，大小由最大成員決定。' },
+      { word: 'unsigned', type: 'c', lang: '標準 C', hint: '宣告非負整數，讓正數上限翻倍。', note: '標準 C 型別修飾詞，宣告無號整數（只表示 0 與正整數）。' },
+      { word: 'void', type: 'c', lang: '標準 C', hint: '表示「無回傳值」或通用指標 void*。', note: '標準 C 關鍵字，用來標示函式不回傳值、無參數，或宣告泛型指標 void*。' },
+      { word: 'volatile', type: 'c', lang: '標準 C', hint: '寫嵌入式系統與硬體暫存器時必用，防止編譯器快取最佳化。', note: '標準 C 限定詞，告知編譯器變數可能被硬體或中斷隨時改動，不可快取最佳化。' },
+      { word: 'while', type: 'c', lang: '標準 C', hint: '先檢查條件再決定是否執行的迴圈關鍵字。', note: '標準 C 迴圈關鍵字，當條件為真時重複執行區塊內容。' },
+      { word: '_Bool', type: 'c', lang: '標準 C (C99)', hint: '注意開頭底線與大寫 B！C99 原生布林型別長這樣。', note: 'C99 標準正式新增的原生布林關鍵字（需引入 stdbool.h 才能改用小寫 bool）。' },
+      { word: '_Static_assert', type: 'c', lang: '標準 C (C11)', hint: '以底線大寫開頭是 C11 新增關鍵字的典型命名風格。', note: 'C11 標準關鍵字，用於在編譯時期檢查常數條件，失敗即中止編譯。' },
+
+      // --- C++ 陷阱關鍵字 (23) ---
+      { word: 'class', type: 'trap', lang: 'C++ 陷阱', hint: '物件導向封裝的核心字，純 C 只用 struct。', note: 'C++ 物件導向關鍵字（純 C 沒有 class，只能使用 struct 搭配函式指標模擬）。' },
+      { word: 'nullptr', type: 'trap', lang: 'C++ 陷阱', hint: 'C11 以前都用 NULL，這個明確空指標字是 C++11 導入的。', note: 'C++11 導入的型別安全空指標關鍵字（傳統 C 語言使用 NULL 巨集）。' },
+      { word: 'template', type: 'trap', lang: 'C++ 陷阱', hint: '用來撰寫泛型類別與泛型函式，標準 C 沒有泛型語法。', note: 'C++ 泛型程式設計關鍵字，用來建立函式樣板與類別樣板。' },
+      { word: 'namespace', type: 'trap', lang: 'C++ 陷阱', hint: '常用於 std::cout 的命名空間隔離機制。', note: 'C++ 命名空間關鍵字，用來避免大型專案中的全域識別字衝突；C 語言無此功能。' },
+      { word: 'virtual', type: 'trap', lang: 'C++ 陷阱', hint: '實作多型與動態繫結（vtable）的關鍵字。', note: 'C++ 多型關鍵字，宣告虛擬函式或虛擬繼承，純 C 語言並不支援。' },
+      { word: 'public', type: 'trap', lang: 'C++ 陷阱', hint: '物件導向存取修飾詞，用來公開類別成員。', note: 'C++ 類別存取控制關鍵字，標準 C 的 struct 成員預設全部公開且無此字。' },
+      { word: 'private', type: 'trap', lang: 'C++ 陷阱', hint: '限制只有類別內部才能存取的封裝修飾詞。', note: 'C++ 類別存取控制關鍵字，用來隱藏內部實作細節，純 C 無此關鍵字。' },
+      { word: 'protected', type: 'trap', lang: 'C++ 陷阱', hint: '允許子類別存取但不對外部公開的繼承修飾詞。', note: 'C++ 物件導向存取控制關鍵字，用於類別繼承體系。' },
+      { word: 'new', type: 'trap', lang: 'C++ 陷阱', hint: '純 C 動態配置記憶體是用 malloc()，不是這個單字。', note: 'C++ 動態記憶體配置運算子（會呼叫建構子）；C 語言則呼叫 malloc / calloc。' },
+      { word: 'delete', type: 'trap', lang: 'C++ 陷阱', hint: '純 C 釋放記憶體是用 free() 函式。', note: 'C++ 釋放動態記憶體的關鍵字（會呼叫解構子）；C 語言使用 free()。' },
+      { word: 'try', type: 'trap', lang: 'C++ 陷阱', hint: '與例外處理（Exception）有關，純 C 通常回傳錯誤碼。', note: 'C++ 例外處理關鍵字（Python 也有），標準 C 沒有內建 try/catch 例外機制。' },
+      { word: 'catch', type: 'trap', lang: 'C++ 陷阱', hint: '用來捕捉 try 區塊拋出的例外物件。', note: 'C++ 例外捕捉關鍵字，純 C 語言並無例外處理語法。' },
+      { word: 'throw', type: 'trap', lang: 'C++ 陷阱', hint: '在發生錯誤時主動拋出例外。', note: 'C++ 拋出例外的關鍵字，標準 C 不包含此字。' },
+      { word: 'constexpr', type: 'trap', lang: 'C++ 陷阱', hint: '比 const 更嚴格，強制運算式在編譯期求值（C++11）。', note: 'C++11 引入的編譯期常數關鍵字，屬於經典 C++ 專屬語法。' },
+      { word: 'typename', type: 'trap', lang: 'C++ 陷阱', hint: '常出現在 template<typename T> 中。', note: 'C++ 樣板專用關鍵字，用於宣告樣板型別參數或消歧義。' },
+      { word: 'operator', type: 'trap', lang: 'C++ 陷阱', hint: '用於運算子重載（例如自訂 + 或 << 行為）。', note: 'C++ 運算子重載關鍵字，C 語言不支援運算子重載。' },
+      { word: 'friend', type: 'trap', lang: 'C++ 陷阱', hint: '授權特定外部函式存取類別 private 成員。', note: 'C++ 友元宣告關鍵字，屬於物件導向封裝特例語法。' },
+      { word: 'this', type: 'trap', lang: 'C++ 陷阱', hint: '在成員函式中指向當前物件實例的隱藏指標。', note: 'C++ 物件指標關鍵字，純 C 沒有類別與成員函式，因此無 this。' },
+      { word: 'bool', type: 'trap', lang: 'C++ 陷阱', hint: 'C99 原生關鍵字是 _Bool，小寫的它原本是 C++ 內建關鍵字！', note: 'C++ 原生關鍵字（傳統標準 C 內建關鍵字是 _Bool，小寫 bool 只是 stdbool.h 的巨集）。' },
+      { word: 'using', type: 'trap', lang: 'C++ 陷阱', hint: '常見寫法為 using namespace std;。', note: 'C++ 命名空間引入與型別別名關鍵字，純 C 語言使用 typedef 而非 using。' },
+      { word: 'explicit', type: 'trap', lang: 'C++ 陷阱', hint: '用來禁止建構子被編譯器自動隱式轉型。', note: 'C++ 建構子修飾關鍵字，避免單參數建構子觸發意外的隱式型別轉換。' },
+      { word: 'mutable', type: 'trap', lang: 'C++ 陷阱', hint: '允許在 const 成員函式中仍可修改的類別欄位。', note: 'C++ 專屬關鍵字，用於打破類別成員的 const 唯讀限制。' },
+      { word: 'decltype', type: 'trap', lang: 'C++ 陷阱', hint: 'C++11 用來在編譯期推導運算式實際型別的關鍵字。', note: 'C++11 型別推導關鍵字，標準 C 並無此關鍵字。' },
+
+      // --- Python 陷阱關鍵字 (19) ---
+      { word: 'def', type: 'trap', lang: 'Python 陷阱', hint: '縮寫自 define，C 語言定義函式是直接寫回傳型別。', note: 'Python 定義函式的關鍵字；C 語言直接寫回傳型別（如 int add(...)），不用 def。' },
+      { word: 'elif', type: 'trap', lang: 'Python 陷阱', hint: 'C 語言要分開寫成兩個字 else if，不會合體縮寫。', note: 'Python 專屬的多重條件縮寫關鍵字；C 語言必須分開寫成 else if。' },
+      { word: 'lambda', type: 'trap', lang: 'Python 陷阱', hint: '用來建立單行匿名函式的經典腳本語言字詞。', note: 'Python 匿名函式關鍵字，標準 C 語言不支援 lambda 匿名函式。' },
+      { word: 'import', type: 'trap', lang: 'Python 陷阱', hint: 'C 語言載入標頭檔是用 #include 前處理指令。', note: 'Python 匯入模組關鍵字；C 語言使用前處理指令 #include。' },
+      { word: 'pass', type: 'trap', lang: 'Python 陷阱', hint: '縮排語法中用來當作「空語句佔位符」，C 只要寫分號 ; 或 {}。', note: 'Python 空敘述佔位關鍵字，用於維持縮排語法合法；C 語言直接用 {} 即可。' },
+      { word: 'yield', type: 'trap', lang: 'Python 陷阱', hint: '用來建立產生器（Generator）函式，暫停並回傳數值。', note: 'Python 產生器關鍵字，可暫停函式狀態並逐步吐出數值，C 語言無此語法。' },
+      { word: 'None', type: 'trap', lang: 'Python 陷阱', hint: '首字大寫！用來表示空值物件。', note: 'Python 的空值常數關鍵字（首字大寫）；C 語言空指標為 NULL。' },
+      { word: 'True', type: 'trap', lang: 'Python 陷阱', hint: '首字大寫的布林真值，C 語言底層通常用非零或 1。', note: 'Python 布林真值關鍵字（首字大寫）；標準 C 原生關鍵字不包含 True。' },
+      { word: 'False', type: 'trap', lang: 'Python 陷阱', hint: '首字大寫的布林假值，注意大小寫特徵。', note: 'Python 布林假值關鍵字（首字大寫）；標準 C 原生關鍵字不包含 False。' },
+      { word: 'with', type: 'trap', lang: 'Python 陷阱', hint: '常用於 with open(...) as f: 自動管理資源關閉。', note: 'Python 上下文管理器關鍵字，用於自動關閉檔案或釋放資源。' },
+      { word: 'from', type: 'trap', lang: 'Python 陷阱', hint: '常搭配 import 使用（from math import sqrt）。', note: 'Python 模組局部匯入關鍵字，非 C 語言關鍵字。' },
+      { word: 'as', type: 'trap', lang: 'Python 陷阱', hint: '在匯入模組或捕捉例外時指定別名（import numpy as np）。', note: 'Python 別名關鍵字，常用於 import 與 except 語句。' },
+      { word: 'except', type: 'trap', lang: 'Python 陷阱', hint: '相當於 C++/Java 的 catch，搭配 try 使用。', note: 'Python 例外捕捉關鍵字，純 C 語言沒有例外語法。' },
+      { word: 'finally', type: 'trap', lang: 'Python 陷阱', hint: '不論是否發生例外都一定會執行的收尾區塊。', note: 'Python（及 Java/JS）例外處理收尾關鍵字，不屬於標準 C。' },
+      { word: 'raise', type: 'trap', lang: 'Python 陷阱', hint: '在 Python 中用來主動引發例外錯誤。', note: 'Python 引發例外的關鍵字（注意：C 標準庫有 raise() 函式，但不是關鍵字）。' },
+      { word: 'async', type: 'trap', lang: 'Python 陷阱', hint: '宣告非同步協程（Coroutine）函式的現代語言關鍵字。', note: 'Python（及 JS）非同步協程關鍵字，標準 C 語言不包含 async。' },
+      { word: 'await', type: 'trap', lang: 'Python 陷阱', hint: '等待非同步任務完成，總是搭配 async 使用。', note: 'Python（及 JS）等待非同步結果關鍵字，非 C 語言關鍵字。' },
+      { word: 'global', type: 'trap', lang: 'Python 陷阱', hint: '在函式內宣告要修改全域變數，C 語言外部變數用的是 extern。', note: 'Python 全域作用域宣告關鍵字；C 語言跨檔引用全域變數使用 extern。' },
+      { word: 'nonlocal', type: 'trap', lang: 'Python 陷阱', hint: '在巢狀函式中宣告修改外層封閉函式的變數。', note: 'Python 閉包作用域關鍵字，標準 C 並不支援標準巢狀函式閉包。' },
+    ];
+
+    // 教學模式第 1 課與第 2 課精選題單
+    const TUTORIAL_LESSON_1_WORDS = ['int', 'class', 'struct', 'def', 'volatile', 'elif'];
+    const TUTORIAL_LESSON_2_WORDS = ['restrict', 'bool', 'nullptr', '_Bool', 'extern', 'global', 'sizeof', 'lambda', 'inline', 'new'];
+
+    // 純 C 模式（關閉其他語言陷阱題時）使用的 C 易混淆非關鍵字題庫（前處理 / 標準庫函式 / 巨集）
+    const PURE_C_NON_KEYWORDS = [
+      { word: 'include', type: 'trap', lang: 'C 前處理 (非關鍵字)', hint: '前面要加 # 號，是在編譯前處理標頭檔的指令。', note: '#include 是前處理器指令（Preprocessor Directive），並非標準 C 語言關鍵字。' },
+      { word: 'define', type: 'trap', lang: 'C 前處理 (非關鍵字)', hint: '常用 # 號定義巨集常數，在編譯前展開。', note: '#define 是前處理巨集指令，並非標準 C 語言關鍵字。' },
+      { word: 'ifdef', type: 'trap', lang: 'C 前處理 (非關鍵字)', hint: '常搭配 #endif 做條件編譯檢查。', note: '#ifdef 是條件編譯前處理指令，不屬於標準 C 關鍵字。' },
+      { word: 'pragma', type: 'trap', lang: 'C 前處理 (非關鍵字)', hint: '寫法為 #pragma once，用來傳遞編譯器指示。', note: '#pragma 是編譯器前處理指令，並非標準 C 語言關鍵字。' },
+      { word: 'main', type: 'trap', lang: 'C 函式名 (非關鍵字)', hint: '每個 C 程式都從它開始，但其實它只是約定的函式名稱！', note: 'main 只是程式約定的進入點函式名稱，語法上並不是標準 C 關鍵字。' },
+      { word: 'printf', type: 'trap', lang: 'C 函式庫 (非關鍵字)', hint: '需要引入 <stdio.h> 才能呼叫的標準輸出函式。', note: 'printf 是 <stdio.h> 標準函式庫中的函式，並非 C 語言關鍵字。' },
+      { word: 'scanf', type: 'trap', lang: 'C 函式庫 (非關鍵字)', hint: '來自 <stdio.h> 的格式化輸入函式。', note: 'scanf 是 <stdio.h> 提供的標準庫輸入函式，並非 C 關鍵字。' },
+      { word: 'malloc', type: 'trap', lang: 'C 函式庫 (非關鍵字)', hint: '來自 <stdlib.h>，用來向系統要一塊動態記憶體。', note: 'malloc 是 <stdlib.h> 的動態記憶體配置函式，並非 C 關鍵字。' },
+      { word: 'calloc', type: 'trap', lang: 'C 函式庫 (非關鍵字)', hint: '和 malloc 同屬 <stdlib.h>，會將配置記憶體清零。', note: 'calloc 是 <stdlib.h> 的標準庫函式，並非 C 語言關鍵字。' },
+      { word: 'free', type: 'trap', lang: 'C 函式庫 (非關鍵字)', hint: '用來歸還 malloc 取得的記憶體，定義在 <stdlib.h>。', note: 'free 是 <stdlib.h> 釋放堆積記憶體的標準函式，並非 C 關鍵字。' },
+      { word: 'NULL', type: 'trap', lang: 'C 巨集 (非關鍵字)', hint: '全大寫！在標頭檔裡通常定義成 ((void*)0)。', note: 'NULL 是定義在標頭檔中的空指標巨集，並非標準 C 關鍵字。' },
+      { word: 'EOF', type: 'trap', lang: 'C 巨集 (非關鍵字)', hint: '全大寫常數，表示檔案讀取結束（通常為 -1）。', note: 'EOF 是 <stdio.h> 定義的檔案結尾巨集常數，並非 C 關鍵字。' },
+      { word: 'FILE', type: 'trap', lang: 'C 型別別名 (非關鍵字)', hint: '開檔時常寫 FILE* fp，其實是 <stdio.h> 定義的型別別名。', note: 'FILE 是 <stdio.h> 透過 typedef 定義的串流結構別名，並非內建關鍵字。' },
+      { word: 'size_t', type: 'trap', lang: 'C 型別別名 (非關鍵字)', hint: 'sizeof 的回傳型別，定義在 <stddef.h> 中。', note: 'size_t 是標準標頭檔用 typedef 定義的無號整數型別，並非內建關鍵字。' },
+      { word: 'strlen', type: 'trap', lang: 'C 函式庫 (非關鍵字)', hint: '計算字串長度的工具，來自 <string.h>。', note: 'strlen 是 <string.h> 的標準字串函式，並非 C 語言關鍵字。' },
+      { word: 'strcpy', type: 'trap', lang: 'C 函式庫 (非關鍵字)', hint: '用來複製 C 字串，定義在 <string.h>。', note: 'strcpy 是 <string.h> 的字串複製函式，並非 C 關鍵字。' },
+      { word: 'memcpy', type: 'trap', lang: 'C 函式庫 (非關鍵字)', hint: '逐 byte 拷貝記憶體區塊的標準庫函式。', note: 'memcpy 是 <string.h> 提供的記憶體複製函式，並非 C 關鍵字。' },
+      { word: 'exit', type: 'trap', lang: 'C 函式庫 (非關鍵字)', hint: '可立即結束整個程式，但它是 <stdlib.h> 的函式而非 return。', note: 'exit 是 <stdlib.h> 終止行程的標準庫函式，並非 C 關鍵字。' },
+      { word: 'assert', type: 'trap', lang: 'C 巨集 (非關鍵字)', hint: '寫在 <assert.h> 中，用來在執行期驗證條件是否成立。', note: 'assert 是 <assert.h> 提供的除錯檢查巨集，並非標準 C 關鍵字。' },
+      { word: 'stdin', type: 'trap', lang: 'C 串流巨集 (非關鍵字)', hint: '代表標準輸入裝置（通常是鍵盤）的 FILE*。', note: 'stdin 是 <stdio.h> 定義的標準輸入串流，並非 C 語言關鍵字。' },
+      { word: 'stdout', type: 'trap', lang: 'C 串流巨集 (非關鍵字)', hint: '代表標準輸出裝置（通常是終端機畫面）的 FILE*。', note: 'stdout 是 <stdio.h> 定義的標準輸出串流，並非 C 語言關鍵字。' },
+      { word: 'string', type: 'trap', lang: 'C 非關鍵字', hint: '純 C 語言的字串是用 char 陣列表示，並沒有這個關鍵字！', note: '標準 C 沒有 string 關鍵字，字串是以結尾為 \\0 的 char 陣列來表示。' },
+      { word: 'byte', type: 'trap', lang: 'C 非關鍵字', hint: '純 C 表示單一位元組通常用 unsigned char 或 uint8_t。', note: '標準 C 沒有內建 byte 關鍵字，通常以 char / unsigned char 處理位元組。' },
+      { word: 'true', type: 'trap', lang: 'C 巨集 (非關鍵字)', hint: '傳統標準 C (C99/C11) 原生布林字是 _Bool，這個要靠 <stdbool.h>！', note: '在 C99/C11 中 true 只是 <stdbool.h> 展開為 1 的巨集，並非傳統標準 C 關鍵字。' },
+    ];
+
+    const TUTORIAL_PURE_C_LESSON_1_WORDS = ['int', 'printf', 'struct', 'include', 'volatile', 'NULL'];
+    const TUTORIAL_PURE_C_LESSON_2_WORDS = ['restrict', 'main', 'malloc', '_Bool', 'extern', 'define', 'sizeof', 'FILE', 'inline', 'size_t'];
+
+    // AI 教學練習版專用：每個關鍵字／混淆詞對應的精簡程式碼範例（共 102 題完整覆蓋）
+    const KEYWORD_EXAMPLES = {
+      // --- 標準 C 關鍵字 (36) ---
+      auto: 'void demo(void) {\n  auto int x = 10; // 區域自動變數\n}',
+      break: 'for (int i = 0; i < 5; i++) {\n  if (i == 3) break; // 立即跳出迴圈\n}',
+      case: 'switch (level) {\n  case 1: puts("Easy"); break;\n}',
+      char: "char grade = 'A';\nchar tag[] = \"C99\";",
+      const: 'const double PI = 3.14159;\n// PI = 3.0; // 編譯錯誤：唯讀常數不可修改',
+      continue: 'for (int i = 0; i < 5; i++) {\n  if (i == 2) continue; // 略過本輪直接進入 i == 3\n}',
+      default: 'switch (cmd) {\n  case 1: break;\n  default: puts("預設分支");\n}',
+      do: 'int n = 0;\ndo {\n  n++;\n} while (n < 3); // 至少執行一次',
+      double: 'double price = 19.95; // 64 位元倍精度浮點數',
+      else: 'if (score >= 60) puts("及格");\nelse puts("再接再厲");',
+      enum: 'enum Color { RED, GREEN, BLUE };\nenum Color c = GREEN;',
+      extern: 'extern int globalCount; // 引用定義在其他 .c 檔的全域變數',
+      float: 'float temp = 36.5f; // 32 位元單精度浮點數',
+      for: 'for (int i = 0; i < 3; i++) {\n  printf("%d ", i);\n}',
+      goto: 'if (err) goto cleanup;\ncleanup:\n  free(buf);',
+      if: 'if (hp <= 0) {\n  puts("Game Over");\n}',
+      inline: 'static inline int square(int x) {\n  return x * x;\n}',
+      int: 'int age = 20;\nint nextAge = age + 1;',
+      long: 'long dist = 100000L;\nlong long bigId = 9876543210LL;',
+      register: 'register int i; // 建議放進 CPU 暫存器加速\nfor (i = 0; i < 100; i++) { }',
+      restrict: 'void add(int *restrict a, int *restrict b) {\n  *a += *b; // 承諾 a 與 b 所指記憶體不重疊\n}',
+      return: 'int add(int a, int b) {\n  return a + b;\n}',
+      short: 'short port = 8080; // 短整數（通常佔 2 bytes）',
+      signed: 'signed char delta = -12; // 明確宣告帶正負號',
+      sizeof: 'int arr[10];\nsize_t bytes = sizeof(arr); // 計算記憶體位元組數',
+      static: 'void counter(void) {\n  static int n = 0; // 跨次呼叫保留數值\n  n++;\n}',
+      struct: 'struct Point { int x; int y; };\nstruct Point p = {3, 4};',
+      switch: 'switch (dir) {\n  case 0: puts("Up"); break;\n  default: break;\n}',
+      typedef: 'typedef unsigned int uint;\nuint score = 100;',
+      union: 'union Data { int i; float f; };\n// 成員 i 與 f 共用同一塊記憶體空間',
+      unsigned: 'unsigned int count = 50U; // 只存 0 與正整數',
+      void: 'void greet(void) { puts("Hi"); }\nvoid *ptr = NULL; // 通用指標',
+      volatile: 'volatile int hwFlag = 0;\n// 防止編譯器快取，每次都實際從記憶體讀取',
+      while: 'while (hp > 0) {\n  hp--;\n}',
+      _Bool: '_Bool isReady = 1; // C99 原生布林關鍵字（0 或 1）',
+      _Static_assert: '_Static_assert(sizeof(int) >= 4, "int 需至少 4 bytes");',
+
+      // --- C++ 陷阱關鍵字 (23) ---
+      class: '// C++ 專屬（純 C 用 struct）\nclass Dog {\npublic:\n  void bark();\n};',
+      nullptr: '// C++11 空指標關鍵字（純 C 用 NULL）\nint* p = nullptr;',
+      template: '// C++ 泛型語法\ntemplate <typename T>\nT maxVal(T a, T b) { return a > b ? a : b; }',
+      namespace: '// C++ 命名空間\nnamespace Game {\n  int score = 0;\n}',
+      virtual: '// C++ 多型虛擬函式\nclass Shape {\n  virtual void draw();\n};',
+      public: '// C++ 類別公開存取修飾詞\nclass User {\npublic:\n  int id;\n};',
+      private: '// C++ 類別私有存取修飾詞\nclass Bank {\nprivate:\n  int balance;\n};',
+      protected: '// C++ 允許子類別存取的修飾詞\nclass Animal {\nprotected:\n  int age;\n};',
+      new: '// C++ 動態配置（純 C 用 malloc）\nint* arr = new int[5];',
+      delete: '// C++ 釋放記憶體（純 C 用 free）\ndelete[] arr;',
+      try: '// C++ 例外處理（純 C 無內建例外）\ntry {\n  riskyTask();\n} catch (...) {}',
+      catch: '// C++ 例外捕捉\ntry { run(); }\ncatch (const std::exception& e) {}',
+      throw: '// C++ 主動拋出例外\nif (x < 0) throw "Invalid";',
+      constexpr: '// C++11 編譯期常數\nconstexpr int MAX_LEN = 64;',
+      typename: '// C++ 樣板型別參數\ntemplate <typename T>\nvoid swapVal(T& a, T& b);',
+      operator: '// C++ 運算子重載\nVec operator+(const Vec& a, const Vec& b);',
+      friend: '// C++ 授權外部函式存取 private\nclass Box {\n  friend void show(Box b);\n};',
+      this: '// C++ 指向當前物件實例\nvoid setX(int x) { this->x = x; }',
+      bool: '// C++ 原生布林關鍵字（C99 原生為 _Bool）\nbool ok = true;',
+      using: '// C++ 引入命名空間或定義別名\nusing namespace std;\nusing u32 = unsigned int;',
+      explicit: '// C++ 禁止建構子隱式轉型\nclass Meter {\n  explicit Meter(int m);\n};',
+      mutable: '// C++ 允許在 const 函式中修改欄位\nclass Cache {\n  mutable int hits = 0;\n};',
+      decltype: '// C++11 編譯期推導型別\nint a = 5;\ndecltype(a) b = 10;',
+
+      // --- Python 陷阱關鍵字 (19) ---
+      def: '# Python 定義函式（C 直接寫回傳型別）\ndef add(a, b):\n    return a + b',
+      elif: '# Python 縮寫（C 須寫 else if）\nif x > 0: print("+")\nelif x == 0: print("0")',
+      lambda: '# Python 單行匿名函式\nsquare = lambda x: x * x',
+      import: '# Python 匯入模組（C 用 #include）\nimport math',
+      pass: '# Python 空區塊佔位語句\ndef todo():\n    pass',
+      yield: '# Python 產生器函式\ndef count_up():\n    yield 1',
+      None: '# Python 空值常數（首字大寫）\nresult = None',
+      True: '# Python 布林真值（首字大寫）\nis_active = True',
+      False: '# Python 布林假值（首字大寫）\nis_done = False',
+      with: '# Python 自動管理資源關閉\nwith open("a.txt") as f:\n    text = f.read()',
+      from: '# Python 模組局部匯入\nfrom math import sqrt',
+      as: '# Python 指定匯入別名\nimport datetime as dt',
+      except: '# Python 捕捉例外\ntry: x = 1 / 0\nexcept ZeroDivisionError: pass',
+      finally: '# Python 無論有無例外皆執行的收尾區\ntry: work()\nfinally: cleanup()',
+      raise: '# Python 主動引發例外\nraise ValueError("數值不可為負")',
+      async: '# Python 非同步協程函式\nasync def fetch():\n    return 200',
+      await: '# Python 等待非同步任務完成\ndata = await fetch()',
+      global: '# Python 宣告修改全域變數（C 用 extern）\ndef inc():\n    global count\n    count += 1',
+      nonlocal: '# Python 修改外層巢狀函式變數\ndef inner():\n    nonlocal x\n    x += 1',
+
+      // --- 純 C 非關鍵字 (24) ---
+      include: '// 前處理指令（非關鍵字）\n#include <stdio.h>',
+      define: '// 前處理巨集（非關鍵字）\n#define MAX_HP 100',
+      ifdef: '// 條件編譯指令（非關鍵字）\n#ifdef DEBUG\n  puts("Debug");\n#endif',
+      pragma: '// 編譯器指示（非關鍵字）\n#pragma once',
+      main: '// 約定的進入點函式名稱（非關鍵字）\nint main(void) {\n  return 0;\n}',
+      printf: '// <stdio.h> 輸出函式（非關鍵字）\nprintf("Score: %d\\n", 100);',
+      scanf: '// <stdio.h> 輸入函式（非關鍵字）\nint n;\nscanf("%d", &n);',
+      malloc: '// <stdlib.h> 配置記憶體（非關鍵字）\nint *p = malloc(sizeof(int) * 4);',
+      calloc: '// <stdlib.h> 配置並清零（非關鍵字）\nint *p = calloc(4, sizeof(int));',
+      free: '// <stdlib.h> 釋放記憶體（非關鍵字）\nfree(p);',
+      NULL: '// 標頭檔空指標巨集（非關鍵字）\nint *p = NULL;',
+      EOF: '// <stdio.h> 檔案結尾巨集（非關鍵字）\nwhile ((ch = getchar()) != EOF) { }',
+      FILE: '// <stdio.h> typedef 別名（非關鍵字）\nFILE *fp = fopen("log.txt", "r");',
+      size_t: '// <stddef.h> typedef 型別別名（非關鍵字）\nsize_t len = sizeof(int);',
+      strlen: '// <string.h> 字串長度函式（非關鍵字）\nsize_t n = strlen("hello"); // 5',
+      strcpy: '// <string.h> 字串複製函式（非關鍵字）\nchar dst[16];\nstrcpy(dst, "C-KEY");',
+      memcpy: '// <string.h> 記憶體拷貝函式（非關鍵字）\nmemcpy(dst, src, sizeof(src));',
+      exit: '// <stdlib.h> 終止程式函式（非關鍵字）\nif (!fp) exit(1);',
+      assert: '// <assert.h> 除錯驗證巨集（非關鍵字）\nassert(ptr != NULL);',
+      stdin: '// <stdio.h> 標準輸入串流（非關鍵字）\nfgets(buf, sizeof(buf), stdin);',
+      stdout: '// <stdio.h> 標準輸出串流（非關鍵字）\nfputs("Hello\\n", stdout);',
+      string: '// 純 C 沒有 string 關鍵字，改用 char 陣列\nchar msg[] = "Hello C";',
+      byte: '// 純 C 沒有 byte 關鍵字，改用 unsigned char\nunsigned char b = 0xFF;',
+      true: '// 需引入 <stdbool.h> 巨集（C99 原生為 _Bool）\n#include <stdbool.h>\n_Bool ok = true;',
+    };
+
+    function highlightKeywordInCode(code, word) {
+      const escaped = escapeHtml(code);
+      if (!word) return escaped;
+      const safeWord = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`(^|[^&A-Za-z0-9_])(${safeWord})(?![A-Za-z0-9_])`, 'g');
+      return escaped.replace(
+        regex,
+        '$1<span class="text-amber-300 font-extrabold bg-amber-500/20 px-1 rounded">$2</span>'
+      );
+    }
+
+    // =========================================================================
+    // 2. 全域遊戲狀態與常數
+    // =========================================================================
+    const DEFAULT_BROKER_URL = 'wss://broker.emqx.io:8084/mqtt';
+    const DEFAULT_TIME_LIMIT_MS = 4000; // 正式與單機皆為 4.0 秒限時
+    const TOPIC_PREFIX = 'ckeyblitz/v2';
+    const SOLO_STORAGE_KEY = 'ckey_blitz_solo_top10_v2';
+    const CUSTOM_SHARE_URL_KEY = 'ckey_blitz_share_url_v1';
+
+    let customShareBaseUrl = '';
+
+    // 玩家本機身份
+    const myId = 'p_' + Math.random().toString(36).substring(2, 10);
+    let myNickname = 'Coder_' + Math.floor(100 + Math.random() * 900);
+
+    // MQTT 連線狀態
+    let brokerUrl = DEFAULT_BROKER_URL;
+    let mqttClient = null;
+    let isMqttConnected = false;
+    let pendingAutoJoinRoom = null;
+
+    // 房間與模式狀態
+    let currentRoom = null;
+    let isHost = false;
+    let isSoloMode = false;
+    let isTutorialMode = false;
+    let includeOtherLangTraps = true; // true: 含 C++/Python 陷阱題；false: 純 C（改以非關鍵字當混淆題）
+    let currentPhase = 'lobby'; // lobby | countdown | question | reveal | gameover
+    let players = {};
+
+    // 題目與回合狀態
+    let questionQueue = [];
+    let totalQuestions = 15;
+    let currentQuestionIndex = 0;
+    let currentQuestion = null;
+    let currentTimeLimitMs = DEFAULT_TIME_LIMIT_MS; // 0 表示不限時（僅 AI 教學模式）
+    let questionStartTime = 0;
+    let hasAnsweredCurrent = false;
+    let roundAnswers = {}; // { playerId: { choice, timeMs, receivedAt } }
+    let roundEvaluated = false;
+    let roundHistory = []; // 記錄本局所有錯題 / 超時以供複習
+
+    // 個人單機 Top 10 紀錄
+    let soloRecords = [];
+    let clearRecordsConfirmPending = false;
+
+    // AI 教學模式設定
+    let tutorialLesson = 1; // 1 | 2 | 3
+    let tutorialPaceSec = 6; // 0 (不限時) | 6 | 4
+    let tutorialHintEnabled = true;
+    let tutorialAiEnabled = true;
+    const TUT_AI_ID = 'ai_coach_bot';
+
+    // 計時器參考
+    let rafTimerId = null;
+    let hostRoundTimeoutId = null;
+    let hostRevealTimeoutId = null;
+    let earlyFinishTimeoutId = null;
+    let countdownIntervalId = null;
+    let aiTimeoutIds = [];
+    let lastTickSec = -1;
+
+    // 音效控制（Web Audio API，無外部音檔）
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    // QR 視窗與掃碼器狀態
+    let isQrInviteOpen = false;
+    let qrScannerStream = null;
+    let qrScannerRafId = null;
+    let qrFacingMode = 'environment';
+
+    // =========================================================================
+    // 3. 工具函式：音效、Toast、XSS 跳脫
+    // =========================================================================
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function ensureAudioCtx() {
+      if (!soundEnabled) return null;
+      try {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) audioCtx = new AudioContextClass();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+      } catch (e) {}
+      return audioCtx;
+    }
+
+    function playTone(freq, duration = 0.12, type = 'sine', gainVal = 0.12, delay = 0) {
+      if (!soundEnabled) return;
+      const ctx = ensureAudioCtx();
+      if (!ctx) return;
+      try {
+        const now = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(gainVal, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      } catch (e) {}
+    }
+
+    function playSfx(kind) {
+      if (!soundEnabled) return;
+      if (kind === 'click') {
+        playTone(620, 0.06, 'triangle', 0.1);
+      } else if (kind === 'tick') {
+        playTone(880, 0.05, 'square', 0.06);
+      } else if (kind === 'urgent') {
+        playTone(1046, 0.07, 'sawtooth', 0.07);
+      } else if (kind === 'correct') {
+        playTone(587.33, 0.1, 'triangle', 0.13, 0);
+        playTone(880, 0.18, 'triangle', 0.14, 0.08);
+      } else if (kind === 'wrong') {
+        playTone(260, 0.14, 'sawtooth', 0.09, 0);
+        playTone(210, 0.16, 'sawtooth', 0.08, 0.1);
+      } else if (kind === 'timeout') {
+        playTone(220, 0.18, 'sawtooth', 0.12, 0);
+        playTone(165, 0.28, 'sawtooth', 0.12, 0.14);
+      } else if (kind === 'start') {
+        playTone(523.25, 0.09, 'triangle', 0.12, 0);
+        playTone(659.25, 0.09, 'triangle', 0.12, 0.09);
+        playTone(783.99, 0.18, 'triangle', 0.15, 0.18);
+      } else if (kind === 'finish') {
+        playTone(523.25, 0.12, 'triangle', 0.12, 0);
+        playTone(659.25, 0.12, 'triangle', 0.12, 0.11);
+        playTone(783.99, 0.12, 'triangle', 0.12, 0.22);
+        playTone(1046.5, 0.3, 'triangle', 0.15, 0.33);
+      }
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const btn = document.getElementById('btn-sound');
+      if (btn) btn.textContent = soundEnabled ? '🔊' : '🔇';
+      showToast(soundEnabled ? '已開啟遊戲音效' : '已靜音', 'info');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const styles = {
+        success: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-100',
+        error: 'bg-rose-950/95 border-rose-500/60 text-rose-100',
+        info: 'bg-slate-900/95 border-cyan-500/50 text-cyan-100',
+      };
+      const icons = { success: '✅', error: '⚠️', info: '💬' };
+
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto animate-pop px-3.5 py-2.5 rounded-2xl border shadow-xl text-xs sm:text-sm font-semibold flex items-start gap-2 ${styles[type] || styles.info}`;
+      el.innerHTML = `<span class="shrink-0">${icons[type] || '💬'}</span><span>${escapeHtml(message)}</span>`;
+      container.appendChild(el);
+
+      setTimeout(() => {
+        el.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
+        el.style.opacity = '0';
+        el.style.transform = 'translateX(12px)';
+        setTimeout(() => el.remove(), 260);
+      }, 3000);
+    }
+
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 5; i++) {
+        code += chars[Math.floor(Math.random() * chars.length)];
+      }
+      return code;
+    }
+
+    function syncNicknameFromInput() {
+      const raw = (document.getElementById('input-nickname').value || '').trim();
+      if (raw) {
+        myNickname = raw.slice(0, 14);
+      } else {
+        document.getElementById('input-nickname').value = myNickname;
+      }
+    }
+
+    function createPlayerRecord(id, name, isAi = false) {
+      return {
+        id,
+        name,
+        isAi,
+        score: 0,
+        streak: 0,
+        maxStreak: 0,
+        correctCount: 0,
+        wrongCount: 0,
+        timeoutCount: 0,
+        totalRtMs: 0,
+        answeredCount: 0,
+        lastDelta: 0,
+        lastStatus: 'idle', // idle | correct | wrong | timeout
+        lastTimeMs: null,
+        lastRank: null,
+        lastBreakdown: '',
+      };
+    }
+
+    function shuffleArray(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    // =========================================================================
+    // 4. MQTT 連線、封包監控台與 Broker 設定
+    // =========================================================================
+    function updateMqttStatusUi(state, text) {
+      const dot = document.getElementById('mqtt-dot');
+      const label = document.getElementById('mqtt-status-text');
+      const brokerLabel = document.getElementById('mqtt-broker-label');
+      if (brokerLabel) brokerLabel.textContent = brokerUrl;
+      if (!dot || !label) return;
+
+      dot.classList.remove('bg-emerald-400', 'bg-amber-400', 'bg-rose-500', 'mqtt-dot-online');
+      if (state === 'online') {
+        dot.classList.add('bg-emerald-400', 'mqtt-dot-online');
+      } else if (state === 'connecting') {
+        dot.classList.add('bg-amber-400');
+      } else {
+        dot.classList.add('bg-rose-500');
+      }
+      label.textContent = text;
+    }
+
+    function appendMqttLog(direction, topic, payloadObj) {
+      const body = document.getElementById('mqtt-log-body');
+      if (!body) return;
+      const timeStr = new Date().toTimeString().slice(0, 8);
+      const badgeColor = direction === 'PUB' ? 'text-emerald-400' : direction === 'SUB' ? 'text-cyan-400' : 'text-amber-300';
+      const payloadStr = typeof payloadObj === 'string' ? payloadObj : JSON.stringify(payloadObj);
+
+      const line = document.createElement('div');
+      line.className = 'border-b border-slate-900 pb-0.5 break-all';
+      line.innerHTML = `<span class="text-slate-500">[${timeStr}]</span> <span class="font-bold ${badgeColor}">${direction}</span> <span class="text-indigo-300">${escapeHtml(topic)}</span> <span class="text-slate-400">${escapeHtml(payloadStr)}</span>`;
+      body.appendChild(line);
+
+      while (body.children.length > 80) {
+        body.removeChild(body.firstChild);
+      }
+      body.scrollTop = body.scrollHeight;
+    }
+
+    function toggleMqttLogPanel() {
+      document.getElementById('mqtt-log-panel').classList.toggle('hidden');
+    }
+
+    function clearMqttLog() {
+      const body = document.getElementById('mqtt-log-body');
+      if (body) body.innerHTML = '';
+    }
+
+    function openSettingsModal() {
+      document.getElementById('input-broker-url').value = brokerUrl;
+      document.getElementById('modal-settings').classList.remove('hidden');
+    }
+
+    function closeSettingsModal() {
+      document.getElementById('modal-settings').classList.add('hidden');
+    }
+
+    function setBrokerPreset(url) {
+      document.getElementById('input-broker-url').value = url;
+    }
+
+    function saveBrokerSettings() {
+      const val = (document.getElementById('input-broker-url').value || '').trim();
+      if (!val.startsWith('ws://') && !val.startsWith('wss://')) {
+        showToast('Broker 網址需以 ws:// 或 wss:// 開頭', 'error');
+        return;
+      }
+      brokerUrl = val;
+      closeSettingsModal();
+      if (currentRoom && !isSoloMode && !isTutorialMode) {
+        renderLobbyQrCode();
+        if (isQrInviteOpen) openQrInviteModal();
+      }
+      showToast('已套用新 Broker，正在重新連線...', 'info');
+      connectMqtt();
+    }
+
+    function connectMqtt() {
+      try {
+        if (mqttClient) {
+          mqttClient.end(true);
+          mqttClient = null;
+        }
+      } catch (e) {}
+
+      isMqttConnected = false;
+      updateMqttStatusUi('connecting', '連線中...');
+
+      if (typeof mqtt === 'undefined') {
+        updateMqttStatusUi('offline', 'MQTT 套件未載入');
+        return;
+      }
+
+      try {
+        mqttClient = mqtt.connect(brokerUrl, {
+          clientId: 'ckey_' + myId + '_' + Math.floor(Math.random() * 1000),
+          clean: true,
+          connectTimeout: 8000,
+          reconnectPeriod: 4000,
+        });
+
+        mqttClient.on('connect', () => {
+          isMqttConnected = true;
+          updateMqttStatusUi('online', 'MQTT 已連線');
+          appendMqttLog('SYS', brokerUrl, 'Connected via WebSocket');
+
+          if (currentRoom && !isSoloMode && !isTutorialMode) {
+            subscribeRoomTopics(currentRoom);
+            publishMyPresence();
+          } else if (pendingAutoJoinRoom) {
+            const target = pendingAutoJoinRoom;
+            pendingAutoJoinRoom = null;
+            document.getElementById('input-room-code').value = target;
+            joinRoom();
+          }
+        });
+
+        mqttClient.on('reconnect', () => {
+          isMqttConnected = false;
+          updateMqttStatusUi('connecting', '重新連線...');
+        });
+
+        mqttClient.on('error', (err) => {
+          isMqttConnected = false;
+          updateMqttStatusUi('offline', '連線失敗');
+          appendMqttLog('SYS', 'ERROR', err ? err.message : 'MQTT Error');
+        });
+
+        mqttClient.on('close', () => {
+          isMqttConnected = false;
+          updateMqttStatusUi('offline', '已中斷');
+        });
+
+        mqttClient.on('message', (topic, message) => {
+          try {
+            const data = JSON.parse(message.toString());
+            appendMqttLog('SUB', topic, data);
+            handleMqttMessage(topic, data);
+          } catch (e) {}
+        });
+      } catch (e) {
+        updateMqttStatusUi('offline', '初始化失敗');
+      }
+    }
+
+    function subscribeRoomTopics(roomCode) {
+      if (!mqttClient || !isMqttConnected || !roomCode) return;
+      const base = `${TOPIC_PREFIX}/${roomCode}`;
+      mqttClient.subscribe(`${base}/#`, { qos: 0 });
+      appendMqttLog('SYS', `${base}/#`, 'Subscribed');
+    }
+
+    function unsubscribeRoomTopics(roomCode) {
+      if (!mqttClient || !roomCode) return;
+      try {
+        mqttClient.unsubscribe(`${TOPIC_PREFIX}/${roomCode}/#`);
+      } catch (e) {}
+    }
+
+    function mqttPublish(subTopic, payload, retain = false) {
+      if (isSoloMode || isTutorialMode) return;
+      if (!mqttClient || !isMqttConnected || !currentRoom) return;
+      const fullTopic = `${TOPIC_PREFIX}/${currentRoom}/${subTopic}`;
+      try {
+        mqttClient.publish(fullTopic, JSON.stringify(payload), { qos: 0, retain });
+        appendMqttLog('PUB', fullTopic, payload);
+      } catch (e) {}
+    }
+
+    function publishMyPresence() {
+      mqttPublish(`presence/${myId}`, {
+        id: myId,
+        name: myNickname,
+        online: true,
+        ts: Date.now(),
+      });
+    }
+
+    function handleMqttMessage(topic, data) {
+      if (isSoloMode || isTutorialMode || !currentRoom) return;
+      const prefix = `${TOPIC_PREFIX}/${currentRoom}/`;
+      if (!topic.startsWith(prefix)) return;
+      const sub = topic.slice(prefix.length);
+
+      if (sub.startsWith('presence/')) {
+        if (!data || !data.id) return;
+        if (data.online === false) {
+          if (players[data.id] && data.id !== myId) {
+            delete players[data.id];
+            renderLeaderboard();
+            if (isHost) publishAuthoritativeState(currentPhase);
+          }
+          return;
+        }
+        if (!players[data.id]) {
+          players[data.id] = createPlayerRecord(data.id, data.name || 'Player', false);
+          if (data.id !== myId) {
+            showToast(`${players[data.id].name} 已掃碼／連線加入房間！`, 'success');
+            playSfx('click');
+          }
+        } else if (data.name) {
+          players[data.id].name = data.name;
+        }
+        renderLeaderboard();
+        if (isHost) {
+          publishAuthoritativeState(currentPhase);
+        }
+      } else if (sub === 'state') {
+        if (!isHost) {
+          applyAuthoritativeState(data);
+        }
+      } else if (sub.startsWith('answer/')) {
+        if (isHost) {
+          handleIncomingAnswer(data);
+        }
+      }
+    }
+
+    // =========================================================================
+    // 5. 房間建立、加入、單機模式與 AI 教學練習版進入流程
+    // =========================================================================
+    function createRoom(autoShowQr = false) {
+      ensureAudioCtx();
+      syncNicknameFromInput();
+      if (!isMqttConnected) {
+        showToast('MQTT 尚未連線完成，請稍候或使用離線單機 / AI 教學模式', 'error');
+        return;
+      }
+      isSoloMode = false;
+      isTutorialMode = false;
+      isHost = true;
+      currentRoom = generateRoomCode();
+      players = { [myId]: createPlayerRecord(myId, myNickname, false) };
+      subscribeRoomTopics(currentRoom);
+      publishMyPresence();
+      enterGameScreen();
+      publishAuthoritativeState('lobby');
+      showToast(`已建立多人房間 ${currentRoom}！請讓朋友掃描 QR Code 直接入房`, 'success');
+      if (autoShowQr) {
+        openQrInviteModal();
+      }
+    }
+
+    function joinRoom() {
+      ensureAudioCtx();
+      syncNicknameFromInput();
+      const code = (document.getElementById('input-room-code').value || '').trim().toUpperCase();
+      if (!/^[A-Z0-9]{5}$/.test(code)) {
+        showToast('請輸入正確的 5 碼英數房號', 'error');
+        return;
+      }
+      if (!isMqttConnected) {
+        pendingAutoJoinRoom = code;
+        showToast(`MQTT 連線中，完成後將自動加入房間 ${code}...`, 'info');
+        return;
+      }
+      isSoloMode = false;
+      isTutorialMode = false;
+      isHost = false;
+      currentRoom = code;
+      players = { [myId]: createPlayerRecord(myId, myNickname, false) };
+      subscribeRoomTopics(currentRoom);
+      publishMyPresence();
+      // 額外補送一次上線封包，確保透過 QR Code 進房時房主一定即時收到
+      setTimeout(() => {
+        if (currentRoom === code && !isSoloMode && !isTutorialMode && currentPhase === 'lobby') {
+          publishMyPresence();
+        }
+      }, 800);
+      enterGameScreen();
+      const guestNameInput = document.getElementById('guest-lobby-nickname');
+      if (guestNameInput) guestNameInput.value = myNickname;
+      showToast(`已直接加入多人房間 ${code}，等待房主開賽！`, 'success');
+    }
+
+    function updateGuestNickname() {
+      const input = document.getElementById('guest-lobby-nickname');
+      const val = (input ? input.value : '').trim();
+      if (!val) {
+        showToast('請輸入想顯示的暱稱', 'error');
+        return;
+      }
+      myNickname = val.slice(0, 14);
+      document.getElementById('input-nickname').value = myNickname;
+      if (players[myId]) players[myId].name = myNickname;
+      publishMyPresence();
+      renderLeaderboard();
+      showToast(`已更新暱稱為「${myNickname}」`, 'success');
+    }
+
+    function startSoloMode() {
+      ensureAudioCtx();
+      syncNicknameFromInput();
+      isSoloMode = true;
+      isTutorialMode = false;
+      isHost = true;
+      currentRoom = 'OFFLINE';
+      players = { [myId]: createPlayerRecord(myId, myNickname, false) };
+      enterGameScreen();
+      renderSoloTop10();
+      updateSoloLiveStats();
+      showToast('已進入個人單機模式（100% 離線運行）', 'info');
+    }
+
+    function startTutorialMode() {
+      ensureAudioCtx();
+      syncNicknameFromInput();
+      isSoloMode = false;
+      isTutorialMode = true;
+      isHost = true;
+      currentRoom = 'TUTORIAL';
+      players = { [myId]: createPlayerRecord(myId, myNickname, false) };
+      enterGameScreen();
+      selectTutorialLesson(tutorialLesson);
+      selectTutorialPace(tutorialPaceSec);
+      showToast('歡迎來到 AI 教學練習版！選擇課程即可開始練習', 'info');
+    }
+
+    function selectTutorialLesson(lessonNum) {
+      tutorialLesson = lessonNum;
+      document.querySelectorAll('.tut-lesson-btn').forEach(btn => {
+        const active = Number(btn.dataset.lesson) === lessonNum;
+        btn.className = active
+          ? 'tut-lesson-btn p-2.5 rounded-xl border text-left transition bg-amber-500/20 border-amber-400 text-white'
+          : 'tut-lesson-btn p-2.5 rounded-xl border text-left transition bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500';
+      });
+    }
+
+    function selectTutorialPace(sec) {
+      tutorialPaceSec = sec;
+      document.querySelectorAll('.tut-pace-btn').forEach(btn => {
+        const active = Number(btn.dataset.pace) === sec;
+        btn.className = active
+          ? 'tut-pace-btn py-2 px-2 rounded-xl border text-xs font-bold transition bg-amber-500/20 border-amber-400 text-amber-200'
+          : 'tut-pace-btn py-2 px-2 rounded-xl border text-xs font-bold transition bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500';
+      });
+    }
+
+    function toggleOtherLangTraps() {
+      // 多人房間只有房主可以切換題庫設定
+      if (currentRoom && !isSoloMode && !isTutorialMode && !isHost) {
+        showToast('僅房主可切換本房的陷阱題設定', 'info');
+        return;
+      }
+      includeOtherLangTraps = !includeOtherLangTraps;
+      playSfx('click');
+      updateTrapToggleUi();
+
+      if (currentRoom && !isSoloMode && !isTutorialMode && isHost && currentPhase === 'lobby') {
+        publishAuthoritativeState('lobby');
+      }
+
+      showToast(
+        includeOtherLangTraps
+          ? '已開啟「其他語言陷阱題」：將混入 C++ / Python 關鍵字！'
+          : '已關閉「其他語言陷阱題」：切換為純 C 題庫（以函式 / 前處理 / 巨集當混淆題）',
+        'info'
+      );
+    }
+
+    function updateTrapToggleUi() {
+      const on = includeOtherLangTraps;
+
+      // 同步首頁與大廳兩顆開關按鈕
+      const btnPairs = [
+        { btn: 'btn-home-toggle-traps', icon: 'home-trap-icon', desc: 'home-trap-desc', pill: 'home-trap-pill' },
+        { btn: 'btn-lobby-toggle-traps', icon: 'lobby-trap-icon', desc: 'lobby-trap-desc', pill: 'lobby-trap-pill' },
+      ];
+
+      btnPairs.forEach(ids => {
+        const btn = document.getElementById(ids.btn);
+        const icon = document.getElementById(ids.icon);
+        const desc = document.getElementById(ids.desc);
+        const pill = document.getElementById(ids.pill);
+        if (!btn) return;
+
+        btn.className = btn.id === 'btn-home-toggle-traps'
+          ? `w-full px-4 py-3 rounded-2xl border transition flex items-center justify-between gap-3 text-left ${
+              on
+                ? 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-400/40'
+                : 'bg-cyan-500/10 hover:bg-cyan-500/20 border-cyan-400/45'
+            }`
+          : `w-full px-4 py-2.5 rounded-2xl border transition flex items-center justify-between gap-3 text-left ${
+              on
+                ? 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-400/40'
+                : 'bg-cyan-500/10 hover:bg-cyan-500/20 border-cyan-400/45'
+            }`;
+
+        if (icon) icon.textContent = on ? '🐍' : '🅲';
+        if (desc) {
+          desc.textContent = on
+            ? '開啟中：混入 C++ / Python 關鍵字作為陷阱題'
+            : '已關閉：純 C 題庫（改以 printf / include / NULL 等非關鍵字當混淆題）';
+        }
+        if (pill) {
+          pill.textContent = on ? 'ON 開啟' : 'OFF 純C';
+          pill.className = btn.id === 'btn-home-toggle-traps'
+            ? `px-3 py-1 rounded-full text-xs font-black font-mono shrink-0 ${on ? 'bg-rose-500 text-white' : 'bg-cyan-400 text-slate-950'}`
+            : `px-2.5 py-1 rounded-full text-[11px] font-black font-mono shrink-0 ${on ? 'bg-rose-500 text-white' : 'bg-cyan-400 text-slate-950'}`;
+        }
+      });
+
+      // 同步訪客大廳提示徽章
+      const guestBadge = document.getElementById('guest-trap-mode-badge');
+      if (guestBadge) {
+        guestBadge.textContent = on
+          ? '🐍 本房題庫：含 C++ / Python 其他語言陷阱題'
+          : '🅲 本房題庫：純 C 模式（不含其他語言陷阱題）';
+        guestBadge.className = on
+          ? 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs font-bold'
+          : 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-xs font-bold';
+      }
+
+      // 同步搶答區右側按鈕文字
+      const trapLabel = document.getElementById('btn-ans-trap-label');
+      if (trapLabel) {
+        trapLabel.textContent = on
+          ? '⚠️ 不是！（C++ / Python 陷阱）'
+          : '⚠️ 不是！（函式 / 巨集 / 非關鍵字）';
+      }
+
+      // 同步 AI 教學右側辨識速查小抄
+      const cheatTitle = document.getElementById('cheat-sheet-title');
+      const cppCard = document.getElementById('cheat-other-lang-cpp');
+      const pyCard = document.getElementById('cheat-other-lang-py');
+      const pureCard = document.getElementById('cheat-pure-c-nonkw');
+      if (cheatTitle) {
+        cheatTitle.innerHTML = on
+          ? '<span>📖</span> C / C++ / Python 辨識速查小抄'
+          : '<span>📖</span> 純 C 關鍵字 vs 非關鍵字小抄';
+      }
+      if (cppCard) cppCard.classList.toggle('hidden', !on);
+      if (pyCard) pyCard.classList.toggle('hidden', !on);
+      if (pureCard) pureCard.classList.toggle('hidden', on);
+    }
+
+    function enterGameScreen() {
+      clearAllTimers();
+      currentPhase = 'lobby';
+      roundHistory = [];
+
+      document.getElementById('screen-home').classList.add('hidden');
+      document.getElementById('screen-game').classList.remove('hidden');
+
+      const badge = document.getElementById('room-badge-label');
+      const codeEl = document.getElementById('display-room-code');
+      const copyBtn = document.getElementById('btn-copy-room');
+      const qrBtn = document.getElementById('btn-show-qr');
+      const leaveBtn = document.getElementById('btn-leave-room');
+      const lobbyTitle = document.getElementById('lobby-title');
+      const lobbySub = document.getElementById('lobby-subtitle');
+      const lobbyQrCard = document.getElementById('lobby-qr-card');
+      const soloBanner = document.getElementById('solo-best-banner');
+      const tutBox = document.getElementById('tutorial-setup-box');
+      const qcountWrap = document.getElementById('qcount-wrapper');
+      const hostControls = document.getElementById('host-controls');
+      const guestMsg = document.getElementById('guest-waiting-msg');
+      const startBtn = document.getElementById('btn-start-game');
+
+      const sbLeaderboard = document.getElementById('sidebar-leaderboard');
+      const sbSolo = document.getElementById('sidebar-solo');
+      const sbTutorial = document.getElementById('sidebar-tutorial');
+
+      // 先隱藏各模式專屬區塊
+      lobbyQrCard.classList.add('hidden');
+      soloBanner.classList.add('hidden');
+      tutBox.classList.add('hidden');
+      sbLeaderboard.classList.add('hidden');
+      sbSolo.classList.add('hidden');
+      sbTutorial.classList.add('hidden');
+
+      if (isSoloMode) {
+        badge.textContent = 'OFFLINE SOLO';
+        badge.className = 'px-2.5 py-1 rounded-lg bg-indigo-500/20 text-indigo-300 text-xs font-bold font-mono';
+        codeEl.textContent = '個人單機';
+        copyBtn.classList.add('hidden');
+        qrBtn.classList.add('hidden');
+        leaveBtn.textContent = '返回首頁';
+
+        lobbyTitle.textContent = '🖥️ 個人單機刷分挑戰';
+        lobbySub.textContent = '完全離線運行・4.0 秒快慢分差・支援 Space 秒跳下一題與錯題複習';
+        qcountWrap.classList.remove('hidden');
+        hostControls.classList.remove('hidden');
+        guestMsg.classList.add('hidden');
+        startBtn.textContent = '🚀 開始單機挑戰！';
+
+        sbSolo.classList.remove('hidden');
+        updateSoloBestBanner();
+      } else if (isTutorialMode) {
+        badge.textContent = 'AI TUTORIAL';
+        badge.className = 'px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 text-xs font-bold font-mono';
+        codeEl.textContent = '教學練習版';
+        copyBtn.classList.add('hidden');
+        qrBtn.classList.add('hidden');
+        leaveBtn.textContent = '返回首頁';
+
+        lobbyTitle.textContent = '🎓 AI 教學練習版';
+        lobbySub.textContent = '離線循序練習 C / C++ / Python 關鍵字，看完解析再手動進下一題';
+        tutBox.classList.remove('hidden');
+        qcountWrap.classList.add('hidden');
+        hostControls.classList.remove('hidden');
+        guestMsg.classList.add('hidden');
+        startBtn.textContent = '🎓 開始本堂教學練習！';
+
+        sbTutorial.classList.remove('hidden');
+        updateTutorialScoreBox();
+      } else {
+        badge.textContent = 'MQTT ROOM';
+        badge.className = 'px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 text-xs font-bold font-mono';
+        codeEl.textContent = currentRoom;
+        copyBtn.classList.remove('hidden');
+        qrBtn.classList.remove('hidden');
+        leaveBtn.textContent = '離開房間';
+
+        lobbyTitle.textContent = isHost ? '🌐 多人線上房間已就緒！' : `🌐 已加入房間 ${currentRoom}`;
+        lobbySub.textContent = isHost
+          ? '請朋友直接掃描下方 QR Code 即可免輸房號進房，到齊後按開始開戰'
+          : '等待房主啟動 4.0 秒限時搶答大戰';
+        lobbyQrCard.classList.remove('hidden');
+        qcountWrap.classList.toggle('hidden', !isHost);
+        hostControls.classList.toggle('hidden', !isHost);
+        guestMsg.classList.toggle('hidden', isHost);
+        startBtn.textContent = '🚀 開始搶答大戰！';
+
+        sbLeaderboard.classList.remove('hidden');
+        renderLobbyQrCode();
+        renderLeaderboard();
+      }
+
+      updateTrapToggleUi();
+      showStagePanel('lobby');
+    }
+
+    function showStagePanel(phase) {
+      currentPhase = phase;
+      const indicator = document.getElementById('phase-indicator');
+      if (indicator) indicator.textContent = phase.toUpperCase();
+
+      ['lobby', 'countdown', 'question', 'reveal', 'gameover'].forEach(p => {
+        const el = document.getElementById(`panel-${p}`);
+        if (el) el.classList.toggle('hidden', p !== phase);
+      });
+    }
+
+    function copyRoomCode() {
+      if (!currentRoom || isSoloMode || isTutorialMode) return;
+      try {
+        const tempInput = document.createElement('input');
+        tempInput.value = currentRoom;
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        document.execCommand('copy');
+        tempInput.remove();
+        showToast(`已複製房號 ${currentRoom}！`, 'success');
+      } catch (e) {
+        showToast(`房號：${currentRoom}`, 'info');
+      }
+    }
+
+    function goHomeConfirm() {
+      if (!document.getElementById('screen-game').classList.contains('hidden')) {
+        leaveRoom();
+      }
+    }
+
+    function leaveRoom() {
+      clearAllTimers();
+      closeQrInviteModal();
+      if (currentRoom && !isSoloMode && !isTutorialMode) {
+        mqttPublish(`presence/${myId}`, { id: myId, name: myNickname, online: false });
+        unsubscribeRoomTopics(currentRoom);
+      }
+      currentRoom = null;
+      isHost = false;
+      isSoloMode = false;
+      isTutorialMode = false;
+      currentPhase = 'lobby';
+      players = {};
+      document.getElementById('screen-game').classList.add('hidden');
+      document.getElementById('screen-home').classList.remove('hidden');
+    }
+
+    function clearAllTimers() {
+      if (rafTimerId) { cancelAnimationFrame(rafTimerId); rafTimerId = null; }
+      if (hostRoundTimeoutId) { clearTimeout(hostRoundTimeoutId); hostRoundTimeoutId = null; }
+      if (hostRevealTimeoutId) { clearTimeout(hostRevealTimeoutId); hostRevealTimeoutId = null; }
+      if (earlyFinishTimeoutId) { clearTimeout(earlyFinishTimeoutId); earlyFinishTimeoutId = null; }
+      if (countdownIntervalId) { clearInterval(countdownIntervalId); countdownIntervalId = null; }
+      aiTimeoutIds.forEach(id => clearTimeout(id));
+      aiTimeoutIds = [];
+    }
+
+    // =========================================================================
+    // 6. 遊戲核心流程（開賽、出題、4 秒快慢分差計分、揭曉與結算）
+    // =========================================================================
+    function buildQuestionQueue() {
+      const pureCPool = [...QUESTION_BANK.filter(q => q.type === 'c'), ...PURE_C_NON_KEYWORDS];
+      const activePool = includeOtherLangTraps ? QUESTION_BANK : pureCPool;
+
+      if (isTutorialMode) {
+        if (tutorialLesson === 1) {
+          const words = includeOtherLangTraps ? TUTORIAL_LESSON_1_WORDS : TUTORIAL_PURE_C_LESSON_1_WORDS;
+          return words
+            .map(w => activePool.find(q => q.word === w))
+            .filter(Boolean);
+        }
+        if (tutorialLesson === 2) {
+          const words = includeOtherLangTraps ? TUTORIAL_LESSON_2_WORDS : TUTORIAL_PURE_C_LESSON_2_WORDS;
+          return words
+            .map(w => activePool.find(q => q.word === w))
+            .filter(Boolean);
+        }
+        return shuffleArray(activePool).slice(0, 12);
+      }
+      const count = parseInt(document.getElementById('select-qcount').value, 10) || 15;
+      return shuffleArray(activePool).slice(0, Math.min(count, activePool.length));
+    }
+
+    function startGame() {
+      if (!isHost) return;
+      ensureAudioCtx();
+      closeQrInviteModal();
+      clearAllTimers();
+
+      // 讀取教學模式即時設定
+      if (isTutorialMode) {
+        tutorialHintEnabled = document.getElementById('chk-tut-hint').checked;
+        tutorialAiEnabled = document.getElementById('chk-tut-ai').checked;
+        currentTimeLimitMs = tutorialPaceSec > 0 ? tutorialPaceSec * 1000 : 0;
+        players = { [myId]: createPlayerRecord(myId, myNickname, false) };
+        if (tutorialAiEnabled) {
+          players[TUT_AI_ID] = createPlayerRecord(TUT_AI_ID, 'AI 陪練助教', true);
+        }
+        const aiBox = document.getElementById('tut-ai-live-box');
+        if (aiBox) aiBox.classList.toggle('hidden', !tutorialAiEnabled);
+        updateTutorialScoreBox();
+      } else {
+        currentTimeLimitMs = DEFAULT_TIME_LIMIT_MS;
+        // 重置所有玩家分數與統計
+        Object.keys(players).forEach(pid => {
+          const old = players[pid];
+          players[pid] = createPlayerRecord(pid, old.name, old.isAi);
+        });
+      }
+
+      questionQueue = buildQuestionQueue();
+      totalQuestions = questionQueue.length;
+      currentQuestionIndex = 0;
+      roundHistory = [];
+
+      if (isSoloMode) {
+        updateSoloLiveStats();
+      } else if (!isTutorialMode) {
+        renderLeaderboard();
+      }
+
+      // 3-2-1 開賽倒數
+      let count = 3;
+      const countdownLabel = isTutorialMode
+        ? `LESSON ${tutorialLesson} • ${tutorialPaceSec === 0 ? '不限時' : tutorialPaceSec + ' 秒節奏'}`
+        : isSoloMode ? 'OFFLINE SOLO BLITZ' : 'MQTT MULTIPLAYER BLITZ';
+
+      publishAuthoritativeState('countdown', { countdown: count, countdownLabel });
+      renderCountdown(count, countdownLabel);
+      playSfx('tick');
+
+      countdownIntervalId = setInterval(() => {
+        count -= 1;
+        if (count > 0) {
+          publishAuthoritativeState('countdown', { countdown: count, countdownLabel });
+          renderCountdown(count, countdownLabel);
+          playSfx('tick');
+        } else {
+          clearInterval(countdownIntervalId);
+          countdownIntervalId = null;
+          playSfx('start');
+          nextQuestionRound();
+        }
+      }, 750);
+    }
+
+    function renderCountdown(num, label) {
+      showStagePanel('countdown');
+      const numEl = document.getElementById('countdown-number');
+      const lblEl = document.getElementById('countdown-label');
+      if (numEl) numEl.textContent = String(num);
+      if (lblEl && label) lblEl.textContent = label;
+    }
+
+    function nextQuestionRound() {
+      if (!isHost) return;
+      clearAllTimers();
+
+      if (currentQuestionIndex >= totalQuestions) {
+        finishGameOnHost();
+        return;
+      }
+
+      currentQuestion = questionQueue[currentQuestionIndex];
+      roundAnswers = {};
+      roundEvaluated = false;
+      hasAnsweredCurrent = false;
+      questionStartTime = performance.now();
+
+      const state = buildStatePayload('question');
+      publishAuthoritativeState('question');
+      applyAuthoritativeState(state);
+
+      // 教學模式啟用 AI 陪練助教時排程其作答
+      if (isTutorialMode && tutorialAiEnabled && players[TUT_AI_ID]) {
+        const aiDelayMs = currentTimeLimitMs > 0
+          ? Math.min(currentTimeLimitMs - 550, Math.floor(1100 + Math.random() * 1400))
+          : Math.floor(1400 + Math.random() * 1400);
+        const aiCorrect = Math.random() < 0.82;
+        const aiChoice = aiCorrect ? currentQuestion.type : (currentQuestion.type === 'c' ? 'trap' : 'c');
+        const tid = setTimeout(() => {
+          handleIncomingAnswer({
+            id: TUT_AI_ID,
+            qIndex: currentQuestionIndex,
+            choice: aiChoice,
+            timeMs: aiDelayMs,
+          });
+        }, Math.max(400, aiDelayMs));
+        aiTimeoutIds.push(tid);
+      }
+
+      // 限時模式啟動超時強制結算
+      if (currentTimeLimitMs > 0) {
+        hostRoundTimeoutId = setTimeout(() => {
+          evaluateRoundOnHost();
+        }, currentTimeLimitMs + 120);
+      }
+    }
+
+    function buildStatePayload(phase, extra = {}) {
+      const safeQuestion = currentQuestion
+        ? (phase === 'reveal'
+            ? { ...currentQuestion }
+            : { word: currentQuestion.word, hint: isTutorialMode ? currentQuestion.hint : '' })
+        : null;
+
+      return {
+        phase,
+        qIndex: currentQuestionIndex,
+        totalQuestions,
+        timeLimitMs: currentTimeLimitMs,
+        includeOtherLangTraps,
+        question: safeQuestion,
+        players,
+        ...extra,
+      };
+    }
+
+    function publishAuthoritativeState(phase, extra = {}) {
+      if (isSoloMode || isTutorialMode) return;
+      const payload = buildStatePayload(phase, extra);
+      mqttPublish('state', payload, phase === 'lobby');
+    }
+
+    function applyAuthoritativeState(state) {
+      if (!state) return;
+
+      if (state.players) {
+        const myExisting = players[myId];
+        players = state.players;
+        // 避免訪客剛掃碼進房時被房主較早的保留大廳封包短暫覆蓋掉自己
+        if (state.phase === 'lobby' && myExisting && !players[myId]) {
+          players[myId] = myExisting;
+        }
+      }
+
+      if (typeof state.qIndex === 'number') currentQuestionIndex = state.qIndex;
+      if (typeof state.totalQuestions === 'number') totalQuestions = state.totalQuestions;
+      if (typeof state.timeLimitMs === 'number') currentTimeLimitMs = state.timeLimitMs;
+      if (typeof state.includeOtherLangTraps === 'boolean') {
+        includeOtherLangTraps = state.includeOtherLangTraps;
+        updateTrapToggleUi();
+      }
+
+      // 關鍵修正：只有非房主端才使用網路同步過來的精簡題目，避免房主與單機端遺失 type / lang / note
+      if (!isHost && state.question) {
+        currentQuestion = state.question;
+      }
+
+      if (!isSoloMode && !isTutorialMode) {
+        renderLeaderboard();
+      } else if (isSoloMode) {
+        updateSoloLiveStats();
+      } else if (isTutorialMode) {
+        updateTutorialScoreBox();
+      }
+
+      if (state.phase === 'lobby') {
+        showStagePanel('lobby');
+      } else if (state.phase === 'countdown') {
+        renderCountdown(state.countdown ?? 3, state.countdownLabel);
+      } else if (state.phase === 'question') {
+        renderQuestionStage();
+      } else if (state.phase === 'reveal') {
+        renderRevealStage(state.revealData || currentQuestion);
+      } else if (state.phase === 'gameover') {
+        renderGameOver();
+      }
+    }
+
+    function renderQuestionStage() {
+      showStagePanel('question');
+      hasAnsweredCurrent = false;
+      questionStartTime = performance.now();
+      lastTickSec = -1;
+
+      const qWord = currentQuestion ? currentQuestion.word : '';
+      document.getElementById('q-progress-text').textContent = `Q ${currentQuestionIndex + 1} / ${totalQuestions}`;
+      document.getElementById('q-word-display').textContent = qWord;
+
+      const me = players[myId];
+      const streakBadge = document.getElementById('q-streak-badge');
+      if (me && me.streak >= 2) {
+        streakBadge.textContent = `🔥 ${me.streak} 連勝`;
+        streakBadge.classList.remove('hidden');
+      } else {
+        streakBadge.classList.add('hidden');
+      }
+
+      // AI 教學模式題前提示
+      const hintBox = document.getElementById('tut-hint-box');
+      if (isTutorialMode && tutorialHintEnabled && currentQuestion && currentQuestion.hint) {
+        document.getElementById('tut-hint-text').textContent = currentQuestion.hint;
+        hintBox.classList.remove('hidden');
+      } else {
+        hintBox.classList.add('hidden');
+      }
+
+      const btnC = document.getElementById('btn-ans-c');
+      const btnTrap = document.getElementById('btn-ans-trap');
+      btnC.disabled = false;
+      btnTrap.disabled = false;
+      btnC.classList.remove('ring-4', 'ring-white/80');
+      btnTrap.classList.remove('ring-4', 'ring-white/80');
+
+      const statusBanner = document.getElementById('ans-status-banner');
+      statusBanner.classList.add('hidden');
+      statusBanner.textContent = '';
+
+      startQuestionTimerVisual();
+    }
+
+    function startQuestionTimerVisual() {
+      if (rafTimerId) cancelAnimationFrame(rafTimerId);
+      const circleWrap = document.getElementById('timer-circle-wrap');
+      const circleText = document.getElementById('timer-circle-text');
+      const barFill = document.getElementById('timer-bar-fill');
+
+      if (currentTimeLimitMs <= 0) {
+        // 不限時練習模式
+        circleWrap.classList.remove('animate-urgent', 'border-rose-500');
+        circleText.textContent = '∞ 不限時';
+        circleText.className = 'font-extrabold text-sm text-amber-300 min-w-[64px] text-right';
+        barFill.style.width = '100%';
+        barFill.className = 'h-full bg-gradient-to-r from-amber-400 to-emerald-400';
+        return;
+      }
+
+      const limit = currentTimeLimitMs;
+      const tick = () => {
+        if (currentPhase !== 'question') return;
+        const elapsed = performance.now() - questionStartTime;
+        const remainMs = Math.max(0, limit - elapsed);
+        const remainSec = remainMs / 1000;
+        const pct = (remainMs / limit) * 100;
+
+        circleText.textContent = `${remainSec.toFixed(1)}s`;
+        barFill.style.width = `${pct}%`;
+
+        // 最後 1.5 秒進入緊急警告狀態
+        if (remainMs <= 1500) {
+          circleWrap.classList.add('animate-urgent', 'border-rose-500');
+          circleText.className = 'font-extrabold text-base text-rose-400 min-w-[44px] text-right';
+          barFill.className = 'h-full bg-gradient-to-r from-rose-500 to-amber-500';
+          const ceilSec = Math.ceil(remainSec);
+          if (ceilSec !== lastTickSec && ceilSec > 0 && !hasAnsweredCurrent) {
+            lastTickSec = ceilSec;
+            playSfx('urgent');
+          }
+        } else {
+          circleWrap.classList.remove('animate-urgent', 'border-rose-500');
+          circleText.className = 'font-extrabold text-base text-cyan-400 min-w-[44px] text-right';
+          barFill.className = 'h-full bg-gradient-to-r from-cyan-400 to-emerald-400';
+        }
+
+        if (remainMs > 0) {
+          rafTimerId = requestAnimationFrame(tick);
+        }
+      };
+
+      rafTimerId = requestAnimationFrame(tick);
+    }
+
+    function submitAnswer(choice) {
+      if (currentPhase !== 'question' || hasAnsweredCurrent) return;
+      ensureAudioCtx();
+      hasAnsweredCurrent = true;
+      playSfx('click');
+
+      const rawTimeMs = Math.max(10, Math.round(performance.now() - questionStartTime));
+      const clampedMs = currentTimeLimitMs > 0 ? Math.min(currentTimeLimitMs, rawTimeMs) : rawTimeMs;
+
+      const btnC = document.getElementById('btn-ans-c');
+      const btnTrap = document.getElementById('btn-ans-trap');
+      btnC.disabled = true;
+      btnTrap.disabled = true;
+      (choice === 'c' ? btnC : btnTrap).classList.add('ring-4', 'ring-white/80');
+
+      const banner = document.getElementById('ans-status-banner');
+      const trapText = includeOtherLangTraps ? '⚠️ 陷阱題' : '⚠️ 非關鍵字';
+      banner.textContent = `已鎖定答案：${choice === 'c' ? '✅ 標準 C 關鍵字' : trapText}（耗時 ${(clampedMs / 1000).toFixed(2)}s），等待結算...`;
+      banner.classList.remove('hidden');
+
+      const ansPayload = {
+        id: myId,
+        qIndex: currentQuestionIndex,
+        choice,
+        timeMs: clampedMs,
+      };
+
+      if (isHost) {
+        handleIncomingAnswer(ansPayload);
+      } else {
+        mqttPublish(`answer/${myId}`, ansPayload);
+      }
+    }
+
+    function handleIncomingAnswer(data) {
+      if (!isHost || currentPhase !== 'question' || roundEvaluated) return;
+      if (!data || !data.id || data.qIndex !== currentQuestionIndex) return;
+      if (!players[data.id] || roundAnswers[data.id]) return;
+
+      const safeTimeMs = currentTimeLimitMs > 0
+        ? Math.max(10, Math.min(currentTimeLimitMs, Number(data.timeMs) || currentTimeLimitMs))
+        : Math.max(10, Number(data.timeMs) || 1000);
+
+      roundAnswers[data.id] = {
+        choice: data.choice,
+        timeMs: safeTimeMs,
+        receivedAt: performance.now(),
+      };
+
+      // 判斷是否已全員作答完成（教學模式只要真人玩家作答完成即可提早結算）
+      const allPlayerIds = Object.keys(players);
+      const answeredCount = Object.keys(roundAnswers).length;
+      const shouldFinishEarly = isSoloMode
+        ? true
+        : isTutorialMode
+          ? Boolean(roundAnswers[myId])
+          : answeredCount >= allPlayerIds.length;
+
+      if (shouldFinishEarly && !earlyFinishTimeoutId) {
+        const delay = isSoloMode ? 180 : isTutorialMode ? 220 : 350;
+        earlyFinishTimeoutId = setTimeout(() => {
+          evaluateRoundOnHost();
+        }, delay);
+      }
+    }
+
+    function evaluateRoundOnHost() {
+      if (!isHost || roundEvaluated || !currentQuestion) return;
+      roundEvaluated = true;
+      clearAllTimers();
+
+      const correctType = currentQuestion.type;
+      const rankBonuses = [50, 30, 15]; // #1 +50, #2 +30, #3 +15
+
+      // 找出所有答對玩家並依作答速度排序
+      const correctEntries = Object.entries(roundAnswers)
+        .filter(([, ans]) => ans.choice === correctType)
+        .sort((a, b) => a[1].timeMs - b[1].timeMs);
+
+      const rankMap = {};
+      correctEntries.forEach(([pid], idx) => {
+        rankMap[pid] = idx + 1;
+      });
+
+      const effectiveLimitMs = currentTimeLimitMs > 0 ? currentTimeLimitMs : DEFAULT_TIME_LIMIT_MS;
+
+      Object.values(players).forEach(p => {
+        const ans = roundAnswers[p.id];
+        if (!ans) {
+          // 教學模式下不限時或 AI 尚未按完時，AI 不算超時扣分；真人超時扣 50 分
+          if (isTutorialMode && p.isAi && currentTimeLimitMs === 0) {
+            p.lastStatus = 'idle';
+            p.lastDelta = 0;
+            p.lastTimeMs = null;
+            p.lastRank = null;
+            p.lastBreakdown = '思考中';
+          } else {
+            p.score -= 50;
+            p.streak = 0;
+            p.timeoutCount += 1;
+            p.lastStatus = 'timeout';
+            p.lastDelta = -50;
+            p.lastTimeMs = null;
+            p.lastRank = null;
+            p.lastBreakdown = '超時未按 -50';
+          }
+          return;
+        }
+
+        p.answeredCount += 1;
+        p.totalRtMs += ans.timeMs;
+        p.lastTimeMs = ans.timeMs;
+
+        if (ans.choice === correctType) {
+          const rank = rankMap[p.id];
+          const basePts = 50;
+          const speedRatio = currentTimeLimitMs > 0
+            ? Math.max(0, (effectiveLimitMs - ans.timeMs) / effectiveLimitMs)
+            : Math.max(0, 1 - ans.timeMs / 6000);
+          const speedPts = Math.round(speedRatio * 150);
+          const rankPts = rank <= 3 ? rankBonuses[rank - 1] : 0;
+          const totalGain = basePts + speedPts + rankPts;
+
+          p.score += totalGain;
+          p.streak += 1;
+          if (p.streak > p.maxStreak) p.maxStreak = p.streak;
+          p.correctCount += 1;
+          p.lastStatus = 'correct';
+          p.lastDelta = totalGain;
+          p.lastRank = rank;
+          p.lastBreakdown = `基礎 ${basePts} + 速度 ${speedPts}${rankPts > 0 ? ` + #${rank}順位 ${rankPts}` : ''}`;
+        } else {
+          // 按錯不扣分 (+0)
+          p.streak = 0;
+          p.wrongCount += 1;
+          p.lastStatus = 'wrong';
+          p.lastDelta = 0;
+          p.lastRank = null;
+          p.lastBreakdown = '按錯不扣分 (+0)';
+        }
+      });
+
+      // 記錄個人錯題或超時以便賽後複習
+      const me = players[myId];
+      if (me && (me.lastStatus === 'wrong' || me.lastStatus === 'timeout')) {
+        roundHistory.push({
+          word: currentQuestion.word,
+          lang: currentQuestion.lang,
+          type: currentQuestion.type,
+          note: currentQuestion.note,
+          status: me.lastStatus,
+        });
+      }
+
+      const revealPayload = {
+        word: currentQuestion.word,
+        type: currentQuestion.type,
+        lang: currentQuestion.lang,
+        note: currentQuestion.note,
+      };
+
+      const state = buildStatePayload('reveal', { revealData: revealPayload });
+      publishAuthoritativeState('reveal', { revealData: revealPayload });
+      applyAuthoritativeState(state);
+
+      // AI 教學模式：手動控速，不自動跳題
+      if (!isTutorialMode) {
+        const waitMs = isSoloMode ? 2400 : 3200;
+        hostRevealTimeoutId = setTimeout(() => {
+          currentQuestionIndex += 1;
+          nextQuestionRound();
+        }, waitMs);
+      }
+    }
+
+    function renderRevealStage(qData) {
+      showStagePanel('reveal');
+      if (rafTimerId) { cancelAnimationFrame(rafTimerId); rafTimerId = null; }
+
+      const q = qData || currentQuestion;
+      if (!q) return;
+
+      document.getElementById('reveal-word').textContent = q.word;
+
+      const langBadge = document.getElementById('reveal-lang-badge');
+      if (q.type === 'c') {
+        langBadge.textContent = `✅ ${q.lang}`;
+        langBadge.className = 'px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-500/20 border border-emerald-400/50 text-emerald-300';
+      } else {
+        langBadge.textContent = `⚠️ ${q.lang}`;
+        langBadge.className = 'px-3 py-1 rounded-full text-xs font-extrabold bg-rose-500/20 border border-rose-400/50 text-rose-300';
+      }
+
+      const me = players[myId];
+      const personalBadge = document.getElementById('reveal-personal-badge');
+      const scoreDelta = document.getElementById('reveal-score-delta');
+      const scoreDetail = document.getElementById('reveal-score-detail');
+
+      if (me) {
+        if (me.lastStatus === 'correct') {
+          playSfx('correct');
+          personalBadge.textContent = me.lastRank ? `🎯 答對！第 #${me.lastRank} 名搶答` : '🎯 答對！';
+          personalBadge.className = 'px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+          scoreDelta.textContent = `+${me.lastDelta} 分`;
+          scoreDelta.className = 'font-mono font-black text-2xl sm:text-3xl text-emerald-400';
+          scoreDetail.textContent = `${(me.lastTimeMs / 1000).toFixed(2)}s ｜ ${me.lastBreakdown}`;
+        } else if (me.lastStatus === 'wrong') {
+          playSfx('wrong');
+          personalBadge.textContent = '🛡️ 按錯（不扣分）';
+          personalBadge.className = 'px-3 py-1 rounded-full text-xs font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/40';
+          scoreDelta.textContent = '+0 分';
+          scoreDelta.className = 'font-mono font-black text-2xl sm:text-3xl text-amber-300';
+          scoreDetail.textContent = `${me.lastTimeMs ? (me.lastTimeMs / 1000).toFixed(2) + 's ｜ ' : ''}${me.lastBreakdown}`;
+        } else {
+          playSfx('timeout');
+          personalBadge.textContent = '⏰ 超時未按';
+          personalBadge.className = 'px-3 py-1 rounded-full text-xs font-extrabold bg-rose-500/20 text-rose-300 border border-rose-500/40';
+          scoreDelta.textContent = '-50 分';
+          scoreDelta.className = 'font-mono font-black text-2xl sm:text-3xl text-rose-400';
+          scoreDetail.textContent = '超過時限未作答，扣除 50 分';
+        }
+      }
+
+      // 依模式顯示解析（AI 教學模式將解析整合進醒目的 AI 教練解析框並省略重複數值與策略文案）
+      const noteEl = document.getElementById('reveal-note');
+      const coachBox = document.getElementById('tut-coach-box');
+      const coachText = document.getElementById('tut-coach-text');
+
+      if (isTutorialMode) {
+        noteEl.classList.add('hidden');
+        coachBox.classList.remove('hidden');
+
+        let reminderLine = '';
+        if (me && me.lastStatus === 'correct') {
+          reminderLine = `✅ 判斷正確！已記住「${q.word}」（${q.lang}）。`;
+        } else if (me && me.lastStatus === 'wrong') {
+          reminderLine = `📌 記憶重點：把「${q.word}」（${q.lang}）的歸屬記起來！`;
+        } else {
+          reminderLine = `⏰ 這題超時了！記得「${q.word}」屬於 ${q.lang}，下次看到就果斷搶答！`;
+        }
+
+        const exampleCode = KEYWORD_EXAMPLES[q.word] || '';
+        const exampleBlockHtml = exampleCode
+          ? `
+            <div class="mt-3 rounded-xl bg-slate-950/90 border border-slate-700/80 overflow-hidden text-left">
+              <div class="px-3 py-1.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-[11px] font-mono">
+                <span class="text-cyan-300 font-bold">💻 簡單範例</span>
+                <span class="text-slate-400">${escapeHtml(q.lang)}</span>
+              </div>
+              <pre class="p-3 font-mono text-xs sm:text-sm text-slate-200 leading-relaxed overflow-x-auto whitespace-pre"><code>${highlightKeywordInCode(exampleCode, q.word)}</code></pre>
+            </div>
+          `
+          : '';
+
+        coachText.innerHTML = `
+          <div class="font-extrabold text-amber-300 text-xs uppercase tracking-wider mb-1">🎓 AI 教練解析</div>
+          <div class="text-white font-semibold text-base leading-relaxed">${escapeHtml(q.note)}</div>
+          ${exampleBlockHtml}
+          <div class="text-amber-200/90 text-xs sm:text-sm pt-2 mt-2 border-t border-amber-500/25">${escapeHtml(reminderLine)}</div>
+        `;
+      } else {
+        noteEl.classList.remove('hidden');
+        noteEl.textContent = q.note || '';
+        coachBox.classList.add('hidden');
+      }
+
+      // 本題所有玩家速報（單機模式不重複顯示）
+      const summaryEl = document.getElementById('reveal-round-summary');
+      const playerList = Object.values(players);
+      if (!isSoloMode && playerList.length > 1) {
+        const ordered = [...playerList].sort((a, b) => b.lastDelta - a.lastDelta);
+        summaryEl.innerHTML = ordered.map(p => {
+          const statusTag = p.lastStatus === 'correct'
+            ? `<span class="text-emerald-400 font-mono font-bold">+${p.lastDelta}</span> <span class="text-slate-400 font-mono text-[11px]">(#${p.lastRank} · ${(p.lastTimeMs / 1000).toFixed(2)}s)</span>`
+            : p.lastStatus === 'wrong'
+              ? `<span class="text-amber-300 font-mono font-bold">+0</span> <span class="text-slate-500 text-[11px]">(按錯)</span>`
+              : p.lastStatus === 'timeout'
+                ? `<span class="text-rose-400 font-mono font-bold">-50</span> <span class="text-slate-500 text-[11px]">(超時)</span>`
+                : `<span class="text-slate-500 text-[11px]">(未作答)</span>`;
+          return `
+            <div class="flex items-center justify-between px-3 py-1.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-xs">
+              <span class="font-semibold text-slate-200">${escapeHtml(p.name)}${p.id === myId ? ' (你)' : ''}</span>
+              <div>${statusTag}</div>
+            </div>
+          `;
+        }).join('');
+      } else {
+        summaryEl.innerHTML = '';
+      }
+
+      // 下一題按鈕與提示
+      const nextBtn = document.getElementById('btn-next-question');
+      const autoHint = document.getElementById('reveal-auto-hint');
+      const isLast = currentQuestionIndex + 1 >= totalQuestions;
+
+      if (isTutorialMode) {
+        autoHint.textContent = '📖 看完解析後，按 Space / Enter 或點擊右側按鈕繼續';
+        nextBtn.textContent = isLast ? '🎓 完成課程並查看報告 [Space / Enter]' : '⏭️ 下一題 [Space / Enter]';
+        nextBtn.classList.remove('hidden');
+      } else if (isSoloMode) {
+        autoHint.textContent = isLast ? '即將進入最終結算...' : '2.4 秒後自動下一題，或按 Space 立即跳題';
+        nextBtn.textContent = isLast ? '🏁 立即結算 [Space]' : '⏭️ 立即下一題 [Space]';
+        nextBtn.classList.remove('hidden');
+      } else {
+        autoHint.textContent = isLast ? '即將揭曉最終排行榜...' : '3.2 秒後進入下一題...';
+        nextBtn.classList.add('hidden');
+      }
+    }
+
+    function skipRevealInSolo() {
+      if (currentPhase !== 'reveal') return;
+      if (!isSoloMode && !isTutorialMode) return;
+      if (hostRevealTimeoutId) {
+        clearTimeout(hostRevealTimeoutId);
+        hostRevealTimeoutId = null;
+      }
+      currentQuestionIndex += 1;
+      nextQuestionRound();
+    }
+
+    function finishGameOnHost() {
+      clearAllTimers();
+      const state = buildStatePayload('gameover');
+      publishAuthoritativeState('gameover');
+      applyAuthoritativeState(state);
+    }
+
+    function renderGameOver() {
+      showStagePanel('gameover');
+      playSfx('finish');
+
+      const sorted = Object.values(players).sort((a, b) => b.score - a.score);
+      const me = players[myId] || sorted[0];
+
+      const titleEl = document.getElementById('gameover-title');
+      const subEl = document.getElementById('gameover-subtitle');
+      const bestBadge = document.getElementById('solo-new-best-badge');
+      const podiumEl = document.getElementById('gameover-podium');
+      const statsEl = document.getElementById('gameover-stats-grid');
+      const playAgainBtn = document.getElementById('btn-play-again');
+
+      bestBadge.classList.add('hidden');
+      playAgainBtn.classList.toggle('hidden', !isHost);
+
+      const myAcc = totalQuestions > 0 ? Math.round((me.correctCount / totalQuestions) * 100) : 0;
+      const myAvgRt = me.answeredCount > 0 ? `${(me.totalRtMs / me.answeredCount / 1000).toFixed(2)}s` : '--';
+
+      if (isSoloMode) {
+        const isNewBest = saveSoloRecord({
+          score: me.score,
+          acc: myAcc,
+          avgRt: myAvgRt,
+          qCount: totalQuestions,
+          date: new Date().toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' }),
+        });
+        if (isNewBest) bestBadge.classList.remove('hidden');
+
+        titleEl.textContent = `🖥️ 單機挑戰完成！總分 ${me.score}`;
+        subEl.textContent = `共 ${totalQuestions} 題・答對率 ${myAcc}%・平均反應 ${myAvgRt}`;
+        podiumEl.innerHTML = `
+          <div class="sm:col-span-3 p-5 rounded-2xl bg-gradient-to-r from-indigo-950/80 to-cyan-950/80 border border-indigo-400/40 text-center">
+            <div class="text-xs font-mono text-indigo-300 uppercase tracking-widest">FINAL SCORE</div>
+            <div class="font-mono font-black text-5xl text-white my-1">${me.score}</div>
+            <div class="text-xs text-slate-300">答對 ${me.correctCount} 題 ｜ 按錯 ${me.wrongCount} 題 ｜ 超時 ${me.timeoutCount} 題</div>
+          </div>
+        `;
+      } else if (isTutorialMode) {
+        const grade = myAcc >= 90 ? 'S' : myAcc >= 75 ? 'A' : myAcc >= 55 ? 'B' : 'C';
+        const gradeColor = grade === 'S' ? 'text-amber-300' : grade === 'A' ? 'text-emerald-400' : grade === 'B' ? 'text-cyan-400' : 'text-rose-400';
+        const ai = players[TUT_AI_ID];
+
+        titleEl.textContent = `🎓 AI 教學第 ${tutorialLesson} 課結業！`;
+        subEl.textContent = ai
+          ? `你的分數 ${me.score} 分 vs AI 陪練助教 ${ai.score} 分`
+          : `完成 ${totalQuestions} 題練習・答對率 ${myAcc}%`;
+        podiumEl.innerHTML = `
+          <div class="sm:col-span-3 p-5 rounded-2xl bg-amber-950/30 border border-amber-400/40 flex flex-col sm:flex-row items-center justify-around gap-4">
+            <div class="text-center">
+              <div class="text-xs text-amber-300 font-bold">本課評級</div>
+              <div class="font-mono font-black text-6xl ${gradeColor}">${grade}</div>
+            </div>
+            <div class="text-center sm:text-left space-y-1 text-sm">
+              <div class="font-extrabold text-white text-lg">個人得分：${me.score} 分</div>
+              ${ai ? `<div class="text-amber-200">🤖 AI 陪練助教：${ai.score} 分（${me.score >= ai.score ? '你贏過助教了！' : '差一點點就能超越助教！'}）</div>` : ''}
+              <div class="text-xs text-slate-400">可查看下方錯題清單複習，或挑戰下一課！</div>
+            </div>
+          </div>
+        `;
+      } else {
+        const winner = sorted[0];
+        titleEl.textContent = `🏆 冠軍：${winner ? winner.name : '--'}！`;
+        subEl.textContent = `房間 ${currentRoom} 共 ${sorted.length} 位玩家完成 ${totalQuestions} 題搶答`;
+
+        const medals = ['🥇', '🥈', '🥉'];
+        podiumEl.innerHTML = sorted.slice(0, 3).map((p, idx) => {
+          const avg = p.answeredCount > 0 ? `${(p.totalRtMs / p.answeredCount / 1000).toFixed(2)}s` : '--';
+          return `
+            <div class="p-4 rounded-2xl border text-center ${idx === 0 ? 'bg-amber-500/15 border-amber-400/50' : 'bg-slate-950/70 border-slate-800'}">
+              <div class="text-2xl mb-1">${medals[idx]}</div>
+              <div class="font-extrabold text-white truncate">${escapeHtml(p.name)}</div>
+              <div class="font-mono font-black text-2xl text-cyan-400 my-1">${p.score}</div>
+              <div class="text-[11px] font-mono text-slate-400">對 ${p.correctCount} · 均速 ${avg}</div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // 個人統計數據卡
+      statsEl.innerHTML = `
+        <div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800">
+          <div class="text-[11px] text-slate-400">答對率</div>
+          <div class="font-mono font-black text-xl text-emerald-400">${myAcc}%</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800">
+          <div class="text-[11px] text-slate-400">平均反應</div>
+          <div class="font-mono font-black text-xl text-cyan-400">${myAvgRt}</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800">
+          <div class="text-[11px] text-slate-400">最高連勝</div>
+          <div class="font-mono font-black text-xl text-amber-400">${me.maxStreak}</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800">
+          <div class="text-[11px] text-slate-400">超時次數</div>
+          <div class="font-mono font-black text-xl text-rose-400">${me.timeoutCount}</div>
+        </div>
+      `;
+
+      // 錯題與超時複習清單
+      const reviewSection = document.getElementById('review-section');
+      const reviewList = document.getElementById('review-list');
+      const reviewCount = document.getElementById('review-count');
+
+      if (roundHistory.length > 0) {
+        reviewSection.classList.remove('hidden');
+        reviewCount.textContent = `共 ${roundHistory.length} 題`;
+        reviewList.innerHTML = roundHistory.map(item => `
+          <div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 text-left space-y-1">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-2">
+                <span class="font-mono font-black text-base text-white">${escapeHtml(item.word)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${item.type === 'c' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${escapeHtml(item.lang)}</span>
+              </div>
+              <span class="text-[11px] font-bold ${item.status === 'timeout' ? 'text-rose-400' : 'text-amber-300'}">
+                ${item.status === 'timeout' ? '⏰ 超時 -50' : '🛡️ 按錯 +0'}
+              </span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(item.note)}</p>
+          </div>
+        `).join('');
+      } else {
+        reviewSection.classList.add('hidden');
+      }
+    }
+
+    function playAgain() {
+      if (!isHost) return;
+      if (isTutorialMode) {
+        showStagePanel('lobby');
+        return;
+      }
+      startGame();
+    }
+
+    // =========================================================================
+    // 7. 排行榜、個人單機 Top 10 與 AI 教學側欄更新
+    // =========================================================================
+    function renderLeaderboard() {
+      const listEl = document.getElementById('leaderboard-list');
+      const countBadge = document.getElementById('player-count-badge');
+      if (!listEl) return;
+
+      const sorted = Object.values(players).sort((a, b) => b.score - a.score);
+      if (countBadge) countBadge.textContent = `${sorted.length} 人`;
+      updateQrPlayerIndicators(sorted);
+
+      listEl.innerHTML = sorted.map((p, idx) => {
+        const isMe = p.id === myId;
+        const deltaHtml = p.lastStatus === 'correct'
+          ? `<span class="text-emerald-400 font-mono text-[11px] font-bold">+${p.lastDelta}${p.lastRank ? ` (#${p.lastRank})` : ''}</span>`
+          : p.lastStatus === 'wrong'
+            ? `<span class="text-amber-300 font-mono text-[11px]">+0</span>`
+            : p.lastStatus === 'timeout'
+              ? `<span class="text-rose-400 font-mono text-[11px] font-bold">-50</span>`
+              : '';
+        const rtHtml = p.lastTimeMs ? `<span class="text-slate-500 font-mono text-[10px] ml-1">${(p.lastTimeMs / 1000).toFixed(2)}s</span>` : '';
+
+        return `
+          <div class="p-2.5 rounded-2xl border flex items-center justify-between gap-2 ${isMe ? 'bg-cyan-500/10 border-cyan-400/50' : 'bg-slate-950/70 border-slate-800'}">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-6 h-6 rounded-lg flex items-center justify-center font-mono text-xs font-black ${idx === 0 ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'} shrink-0">
+                ${idx + 1}
+              </div>
+              <div class="min-w-0">
+                <div class="text-xs sm:text-sm font-bold text-white truncate">
+                  ${escapeHtml(p.name)}${isMe ? ' <span class="text-cyan-400 text-[10px]">(你)</span>' : ''}
+                </div>
+                <div class="flex items-center">${deltaHtml}${rtHtml}</div>
+              </div>
+            </div>
+            <div class="font-mono font-black text-base text-cyan-300 shrink-0">${p.score}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function updateSoloLiveStats() {
+      const me = players[myId];
+      if (!me) return;
+      const done = me.correctCount + me.wrongCount + me.timeoutCount;
+      const acc = done > 0 ? Math.round((me.correctCount / done) * 100) : 0;
+      const avgRt = me.answeredCount > 0 ? `${(me.totalRtMs / me.answeredCount / 1000).toFixed(2)}s` : '--';
+
+      document.getElementById('solo-live-score').textContent = String(me.score);
+      document.getElementById('solo-live-streak').textContent = String(me.maxStreak);
+      document.getElementById('solo-live-acc').textContent = `${acc}%`;
+      document.getElementById('solo-live-rt').textContent = avgRt;
+    }
+
+    function updateTutorialScoreBox() {
+      const me = players[myId];
+      const ai = players[TUT_AI_ID];
+      const myEl = document.getElementById('tut-my-score');
+      const aiEl = document.getElementById('tut-ai-score');
+      if (myEl && me) myEl.textContent = String(me.score);
+      if (aiEl) aiEl.textContent = ai ? String(ai.score) : '--';
+    }
+
+    function loadSoloRecords() {
+      try {
+        const raw = localStorage.getItem(SOLO_STORAGE_KEY);
+        soloRecords = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(soloRecords)) soloRecords = [];
+      } catch (e) {
+        soloRecords = [];
+      }
+    }
+
+    function saveSoloRecord(entry) {
+      const prevBest = soloRecords.length > 0 ? soloRecords[0].score : -Infinity;
+      soloRecords.push(entry);
+      soloRecords.sort((a, b) => b.score - a.score);
+      soloRecords = soloRecords.slice(0, 10);
+      try {
+        localStorage.setItem(SOLO_STORAGE_KEY, JSON.stringify(soloRecords));
+      } catch (e) {}
+      renderSoloTop10();
+      updateSoloBestBanner();
+      return entry.score > prevBest;
+    }
+
+    function updateSoloBestBanner() {
+      const banner = document.getElementById('solo-best-banner');
+      if (!banner || !isSoloMode) return;
+      if (soloRecords.length > 0) {
+        const top = soloRecords[0];
+        banner.textContent = `🏆 本機個人最高紀錄：${top.score} 分（${top.qCount} 題・答對率 ${top.acc}%・均速 ${top.avgRt}）`;
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    function renderSoloTop10() {
+      const listEl = document.getElementById('solo-top10-list');
+      if (!listEl) return;
+      if (soloRecords.length === 0) {
+        listEl.innerHTML = '<div class="text-slate-500 text-center py-4">尚無單機紀錄，快來挑戰第一筆高分！</div>';
+        return;
+      }
+      listEl.innerHTML = soloRecords.map((r, i) => `
+        <div class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-slate-950/70 border border-slate-800/80">
+          <div class="flex items-center gap-2">
+            <span class="font-mono font-bold ${i === 0 ? 'text-amber-400' : 'text-slate-400'}">#${i + 1}</span>
+            <span class="font-mono font-black text-white">${r.score} 分</span>
+            <span class="text-slate-400">(${r.qCount}題 ${r.acc}%)</span>
+          </div>
+          <span class="font-mono text-[10px] text-slate-500">${escapeHtml(r.date || '')}</span>
+        </div>
+      `).join('');
+    }
+
+    function clearSoloRecords() {
+      const btn = document.getElementById('btn-clear-solo');
+      if (!clearRecordsConfirmPending) {
+        clearRecordsConfirmPending = true;
+        if (btn) btn.textContent = '再按一次確認清除';
+        showToast('再點擊一次「清除紀錄」即可清空本機 Top 10', 'info');
+        setTimeout(() => {
+          clearRecordsConfirmPending = false;
+          if (btn) btn.textContent = '清除紀錄';
+        }, 4000);
+        return;
+      }
+      clearRecordsConfirmPending = false;
+      if (btn) btn.textContent = '清除紀錄';
+      soloRecords = [];
+      try { localStorage.removeItem(SOLO_STORAGE_KEY); } catch (e) {}
+      renderSoloTop10();
+      updateSoloBestBanner();
+      showToast('已清除所有本機 Top 10 紀錄', 'success');
+    }
+
+    // =========================================================================
+    // 8. 鍵盤快捷鍵（A/←、D/→ 搶答，Space/Enter 單機與教學跳題）
+    // =========================================================================
+    document.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!document.getElementById('modal-demo-video').classList.contains('hidden')) return;
+      if (!document.getElementById('modal-qr-scanner').classList.contains('hidden')) return;
+
+      if (currentPhase === 'question') {
+        if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          submitAnswer('c');
+        } else if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          submitAnswer('trap');
+        }
+      } else if (currentPhase === 'reveal' && (isSoloMode || isTutorialMode)) {
+        if (e.code === 'Space' || e.key === 'Enter') {
+          e.preventDefault();
+          skipRevealInSolo();
+        }
+      }
+    });
+
+    // =========================================================================
+    // 9. 各模式玩法展示影片播放器（10 秒純遊玩雙回合演示 + .webm 匯出）
+    // =========================================================================
+    const DEMO_DURATION = 10.0;
+    const DEMO_ORDER = ['mqtt', 'solo', 'tutorial'];
+    const DEMO_META = {
+      mqtt: {
+        launchText: '🚀 建立 MQTT 多人房間',
+        accent: '#22d3ee',
+        highlights: [
+          { title: '⚡ 4.0 秒同步搶答', desc: '全房同步收到題目，搶 #1 首殺再拿 +50 順位紅利。' },
+          { title: '🛡️ 按錯不扣 / 超時 -50', desc: '答錯 +0 不扣分，猶豫超過 4 秒未按直接扣 50 分。' },
+          { title: '🏆 即時排行榜競速', desc: '每題同步公開各玩家耗時、名次與即時積分排名。' },
+        ],
+      },
+      solo: {
+        launchText: '🚀 立即進入個人單機模式',
+        accent: '#818cf8',
+        highlights: [
+          { title: '🖥️ 100% 離線零延遲', desc: '免網路立即開打，180ms 瞬時揭曉與快慢分差計分。' },
+          { title: '⏭️ Space 極速刷題', desc: '按空白鍵直接跳下一題，輕鬆衝刺連勝與本機 Top 10。' },
+          { title: '📝 賽後錯題複習', desc: '自動整理按錯與超時的關鍵字與詳解，精準補強。' },
+        ],
+      },
+      tutorial: {
+        launchText: '🚀 立即體驗 AI 教學練習版',
+        accent: '#fbbf24',
+        highlights: [
+          { title: '💡 題前 AI 思考提示', desc: '不劇透給出語法線索，幫助快速建立關鍵字直覺。' },
+          { title: '🎓 整合式 AI 教練解析', desc: '解析直接醒目置頂顯示，手動控速看完再進下一題。' },
+          { title: '📖 右側辨識速查小抄', desc: '隨時對照標準 C / C++ / Python 特徵，邊練邊背。' },
+        ],
+      },
+    };
+
+    let demoMode = 'mqtt';
+    let demoTime = 0;
+    let demoPlaying = true;
+    let demoSpeed = 1.0;
+    let demoAutoLoop = true;
+    let demoRafId = null;
+    let demoLastTs = 0;
+    let demoExporting = false;
+
+    function openDemoVideoModal(mode = 'mqtt') {
+      document.getElementById('modal-demo-video').classList.remove('hidden');
+      switchDemoMode(mode);
+      resizeDemoCanvas();
+      demoPlaying = true;
+      updateDemoPlayButton();
+      demoLastTs = performance.now();
+      if (demoRafId) cancelAnimationFrame(demoRafId);
+      demoRafId = requestAnimationFrame(demoLoop);
+    }
+
+    function closeDemoVideoModal() {
+      document.getElementById('modal-demo-video').classList.add('hidden');
+      demoPlaying = false;
+      if (demoRafId) {
+        cancelAnimationFrame(demoRafId);
+        demoRafId = null;
+      }
+    }
+
+    function switchDemoMode(mode) {
+      demoMode = DEMO_META[mode] ? mode : 'mqtt';
+      demoTime = 0;
+
+      document.querySelectorAll('.demo-tab-btn').forEach(btn => {
+        const active = btn.dataset.demoTab === demoMode;
+        const activeStyles = {
+          mqtt: 'bg-cyan-500/20 border-cyan-400 text-cyan-200',
+          solo: 'bg-indigo-500/20 border-indigo-400 text-indigo-200',
+          tutorial: 'bg-amber-500/20 border-amber-400 text-amber-200',
+        };
+        btn.className = `demo-tab-btn py-2.5 px-3 rounded-2xl border text-xs sm:text-sm font-extrabold transition ${
+          active ? activeStyles[demoMode] : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-600'
+        }`;
+      });
+
+      const meta = DEMO_META[demoMode];
+      document.getElementById('demo-btn-launch').textContent = meta.launchText;
+      document.getElementById('demo-highlights').innerHTML = meta.highlights.map(h => `
+        <div class="p-3 rounded-2xl bg-slate-950/70 border border-slate-800">
+          <div class="font-bold text-xs text-white mb-0.5">${escapeHtml(h.title)}</div>
+          <div class="text-[11px] text-slate-400 leading-relaxed">${escapeHtml(h.desc)}</div>
+        </div>
+      `).join('');
+
+      renderDemoFrame(demoTime);
+    }
+
+    function resizeDemoCanvas() {
+      const canvas = document.getElementById('demo-canvas');
+      const wrap = document.getElementById('demo-stage-wrap');
+      if (!canvas || !wrap) return;
+      const rect = wrap.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+      } else {
+        canvas.width = 960;
+        canvas.height = 540;
+      }
+      renderDemoFrame(demoTime);
+    }
+
+    function updateDemoPlayButton() {
+      const btn = document.getElementById('demo-btn-play');
+      if (btn) btn.textContent = demoPlaying ? '⏸ 暫停' : '▶ 播放';
+    }
+
+    function toggleDemoPlay() {
+      demoPlaying = !demoPlaying;
+      updateDemoPlayButton();
+      if (demoPlaying) {
+        if (demoTime >= DEMO_DURATION) demoTime = 0;
+        demoLastTs = performance.now();
+        if (!demoRafId) demoRafId = requestAnimationFrame(demoLoop);
+      }
+    }
+
+    function replayDemo() {
+      demoTime = 0;
+      demoPlaying = true;
+      updateDemoPlayButton();
+      demoLastTs = performance.now();
+      if (!demoRafId) demoRafId = requestAnimationFrame(demoLoop);
+    }
+
+    function cycleDemoSpeed() {
+      const speeds = [0.75, 1.0, 1.5];
+      const idx = (speeds.indexOf(demoSpeed) + 1) % speeds.length;
+      demoSpeed = speeds[idx];
+      document.getElementById('demo-btn-speed').textContent = `${demoSpeed.toFixed(demoSpeed === 0.75 ? 2 : 1)}x`;
+    }
+
+    function toggleDemoAutoLoop() {
+      demoAutoLoop = !demoAutoLoop;
+      document.getElementById('demo-btn-autoloop').textContent = `🔁 連續輪播：${demoAutoLoop ? '開' : '關'}`;
+    }
+
+    function onDemoScrub(val) {
+      demoTime = Math.max(0, Math.min(DEMO_DURATION, parseFloat(val) || 0));
+      renderDemoFrame(demoTime);
+    }
+
+    function launchCurrentDemoMode() {
+      const target = demoMode;
+      closeDemoVideoModal();
+      if (target === 'mqtt') {
+        createRoom(true);
+      } else if (target === 'solo') {
+        startSoloMode();
+      } else {
+        startTutorialMode();
+      }
+    }
+
+    function demoLoop(now) {
+      if (document.getElementById('modal-demo-video').classList.contains('hidden')) {
+        demoRafId = null;
+        return;
+      }
+      const dt = Math.min(0.1, (now - demoLastTs) / 1000);
+      demoLastTs = now;
+
+      if (demoPlaying) {
+        demoTime += dt * demoSpeed;
+        if (demoTime >= DEMO_DURATION) {
+          if (demoAutoLoop && !demoExporting) {
+            const nextIdx = (DEMO_ORDER.indexOf(demoMode) + 1) % DEMO_ORDER.length;
+            switchDemoMode(DEMO_ORDER[nextIdx]);
+          } else {
+            demoTime = DEMO_DURATION;
+            demoPlaying = false;
+            updateDemoPlayButton();
+          }
+        }
+      }
+
+      renderDemoFrame(demoTime);
+      demoRafId = requestAnimationFrame(demoLoop);
+    }
+
+    function drawRoundedRect(ctx, x, y, w, h, r, fill, stroke, lineWidth = 1.5) {
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, r);
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
+    }
+
+    function renderDemoFrame(t) {
+      const canvas = document.getElementById('demo-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const W = 960, H = 540;
+      const scaleX = canvas.width / W;
+      const scaleY = canvas.height / H;
+
+      ctx.save();
+      ctx.scale(scaleX, scaleY);
+
+      // 背景底色與光暈
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(0, 0, W, H);
+      const grad = ctx.createRadialGradient(180, 90, 20, 480, 270, 560);
+      const glow = demoMode === 'mqtt' ? 'rgba(6,182,212,0.18)' : demoMode === 'solo' ? 'rgba(99,102,241,0.2)' : 'rgba(245,158,11,0.18)';
+      grad.addColorStop(0, glow);
+      grad.addColorStop(1, 'rgba(2,6,23,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      // 頂部狀態列
+      drawRoundedRect(ctx, 28, 22, W - 56, 46, 14, 'rgba(15,23,42,0.9)', '#1e293b', 1.5);
+      ctx.font = '800 16px Inter, sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'left';
+      const modeTitle = demoMode === 'mqtt' ? '🌐 MQTT 線上對戰・純遊玩實戰' : demoMode === 'solo' ? '🖥️ 個人單機模式・極速離線刷分' : '🎓 AI 教學練習版・引導解析實戰';
+      ctx.fillText(modeTitle, 48, 51);
+
+      ctx.font = '700 13px "JetBrains Mono", monospace';
+      ctx.fillStyle = DEMO_META[demoMode].accent;
+      ctx.textAlign = 'right';
+      ctx.fillText(`PLAYBACK ${t.toFixed(1)}s / 10.0s`, W - 48, 50);
+
+      let caption = '';
+      if (demoMode === 'mqtt') {
+        caption = drawDemoMqttGameplay(ctx, t);
+      } else if (demoMode === 'solo') {
+        caption = drawDemoSoloGameplay(ctx, t);
+      } else {
+        caption = drawDemoTutorialGameplay(ctx, t);
+      }
+
+      ctx.restore();
+
+      // 更新時間軸與旁白字幕
+      const timeLabel = document.getElementById('demo-time-label');
+      const scrubber = document.getElementById('demo-scrubber');
+      const captionEl = document.getElementById('demo-caption');
+      if (timeLabel) timeLabel.textContent = `${t.toFixed(1)}s / 10.0s`;
+      if (scrubber) scrubber.value = String(t.toFixed(2));
+      if (captionEl) captionEl.textContent = caption;
+    }
+
+    function drawDemoMqttGameplay(ctx, t) {
+      // 左主舞台 (x:28..636, y:84..512) + 右即時排行榜 (x:652..932)
+      drawRoundedRect(ctx, 28, 84, 608, 428, 22, 'rgba(15,23,42,0.88)', '#1e293b', 1.5);
+      drawRoundedRect(ctx, 652, 84, 280, 428, 22, 'rgba(15,23,42,0.88)', '#1e293b', 1.5);
+
+      const round2 = t >= 5.0;
+      const localT = round2 ? t - 5.0 : t;
+      const isReveal = localT >= 2.8;
+      const word = round2 ? 'nullptr' : 'volatile';
+
+      // 右側即時排行榜
+      ctx.textAlign = 'left';
+      ctx.font = '800 15px Inter, sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('🏆 MQTT 即時排行榜', 674, 118);
+
+      const rows = !round2 && !isReveal
+        ? [
+            { name: '你 (PointerPro)', score: 420, delta: '' },
+            { name: 'Alice_C99', score: 390, delta: '' },
+            { name: 'Bob_Py', score: 310, delta: '' },
+          ]
+        : !round2 && isReveal
+          ? [
+              { name: '你 (PointerPro)', score: 656, delta: '+236 (#1 0.54s)', col: '#34d399' },
+              { name: 'Alice_C99', score: 562, delta: '+172 (#2 1.55s)', col: '#34d399' },
+              { name: 'Bob_Py', score: 260, delta: '-50 (超時)', col: '#fb7185' },
+            ]
+          : round2 && !isReveal
+            ? [
+                { name: '你 (PointerPro)', score: 656, delta: '' },
+                { name: 'Alice_C99', score: 562, delta: '' },
+                { name: 'Bob_Py', score: 260, delta: '' },
+              ]
+            : [
+                { name: '你 (PointerPro)', score: 878, delta: '+222 (#1 0.75s)', col: '#34d399' },
+                { name: 'Alice_C99', score: 562, delta: '+0 (按錯)', col: '#fcd34d' },
+                { name: 'Bob_Py', score: 418, delta: '+158 (#2 1.92s)', col: '#34d399' },
+              ];
+
+      rows.forEach((r, i) => {
+        const ry = 140 + i * 74;
+        drawRoundedRect(ctx, 670, ry, 244, 62, 14, i === 0 ? 'rgba(6,182,212,0.14)' : 'rgba(2,6,23,0.75)', i === 0 ? '#22d3ee' : '#1e293b', 1.2);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 13px Inter, sans-serif';
+        ctx.fillText(`#${i + 1} ${r.name}`, 684, ry + 26);
+        if (r.delta) {
+          ctx.fillStyle = r.col;
+          ctx.font = '700 11px "JetBrains Mono", monospace';
+          ctx.fillText(r.delta, 684, ry + 48);
+        }
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#22d3ee';
+        ctx.font = '900 18px "JetBrains Mono", monospace';
+        ctx.fillText(String(r.score), 900, ry + 36);
+        ctx.textAlign = 'left';
+      });
+
+      // 左側主要搶答 / 揭曉舞台
+      if (!isReveal) {
+        const remain = Math.max(0, 4.0 - localT * 1.15);
+        const pct = remain / 4.0;
+        const urgent = remain <= 1.5;
+
+        ctx.font = '700 13px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText(round2 ? 'Q 6 / 15 • 陷阱題來襲' : 'Q 5 / 15 • 標準 C 辨識', 54, 120);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = urgent ? '#fb7185' : '#22d3ee';
+        ctx.font = '800 18px "JetBrains Mono", monospace';
+        ctx.fillText(`⏱ ${remain.toFixed(1)}s`, 610, 122);
+        ctx.textAlign = 'left';
+
+        drawRoundedRect(ctx, 54, 136, 556, 12, 6, '#020617', '#1e293b');
+        drawRoundedRect(ctx, 54, 136, Math.max(8, 556 * pct), 12, 6, urgent ? '#f43f5e' : '#06b6d4');
+
+        drawRoundedRect(ctx, 54, 166, 556, 150, 20, '#020617', '#334155', 1.5);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '700 11px "JetBrains Mono", monospace';
+        ctx.fillText('IS THIS A STANDARD C KEYWORD?', 332, 202);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 54px "JetBrains Mono", monospace';
+        ctx.fillText(word, 332, 266);
+
+        const pressedLeft = !round2 && localT >= 1.15;
+        const pressedRight = round2 && localT >= 1.25;
+
+        drawRoundedRect(ctx, 54, 344, 268, 92, 18, pressedLeft ? '#34d399' : '#10b981', pressedLeft ? '#ffffff' : '#065f46', pressedLeft ? 3 : 2);
+        ctx.fillStyle = '#020617';
+        ctx.font = '900 18px Inter, sans-serif';
+        ctx.fillText('✅ 是標準 C 關鍵字', 188, 392);
+        ctx.font = '700 12px "JetBrains Mono", monospace';
+        ctx.fillText(pressedLeft ? '⚡ 0.54s 已搶答鎖定！' : '[ A / ← ]', 188, 418);
+
+        drawRoundedRect(ctx, 342, 344, 268, 92, 18, pressedRight ? '#fb7185' : '#e11d48', pressedRight ? '#ffffff' : '#881337', pressedRight ? 3 : 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 18px Inter, sans-serif';
+        ctx.fillText('⚠️ 不是！(C++/Py 陷阱)', 476, 392);
+        ctx.font = '700 12px "JetBrains Mono", monospace';
+        ctx.fillText(pressedRight ? '⚡ 0.75s 識破陷阱！' : '[ D / → ]', 476, 418);
+        ctx.textAlign = 'left';
+
+        return round2
+          ? '第 2 回合：出現 C++11 陷阱字「nullptr」，迅速按下紅色陷阱鈕識破！'
+          : '第 1 回合：全房同步倒數 4.0 秒，「volatile」屬於標準 C，極速按綠鈕搶首殺！';
+      } else {
+        drawRoundedRect(ctx, 54, 118, 556, 362, 20, '#020617', round2 ? '#fb7185' : '#34d399', 1.8);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 38px "JetBrains Mono", monospace';
+        ctx.fillText(word, 80, 174);
+
+        drawRoundedRect(ctx, 280, 146, 130, 32, 16, round2 ? 'rgba(244,63,94,0.22)' : 'rgba(16,185,129,0.22)', round2 ? '#fb7185' : '#34d399');
+        ctx.fillStyle = round2 ? '#fda4af' : '#6ee7b7';
+        ctx.font = '800 13px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(round2 ? '⚠️ C++ 陷阱' : '✅ 標準 C', 345, 167);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#34d399';
+        ctx.font = '900 30px "JetBrains Mono", monospace';
+        ctx.fillText(round2 ? '+222 分 (#1 首殺)' : '+236 分 (#1 首殺)', 80, 232);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 13px "JetBrains Mono", monospace';
+        ctx.fillText(round2 ? '0.75s ｜ 基礎 50 + 速度 122 + #1順位 50' : '0.54s ｜ 基礎 50 + 速度 136 + #1順位 50', 80, 260);
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '500 15px Inter, sans-serif';
+        ctx.fillText(round2 ? 'C++11 導入的空指標關鍵字（純 C 語言使用 NULL 巨集）。' : '標準 C 限定詞，告知編譯器不可對變數進行快取最佳化。', 80, 316);
+
+        drawRoundedRect(ctx, 80, 354, 504, 96, 14, 'rgba(15,23,42,0.9)', '#1e293b');
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '700 13px Inter, sans-serif';
+        ctx.fillText(round2 ? 'Alice_C99 按錯不扣分 (+0) ｜ Bob_Py #2 搶答 (+158)' : 'Alice_C99 #2 搶答 (+172) ｜ Bob_Py 4秒超時未按 (-50)', 100, 408);
+
+        return round2
+          ? '揭曉結算：你以 0.75s 拿 +222；對手按錯維持 +0 不扣分，即時排行榜同步跳動！'
+          : '揭曉結算：越快答對分差越大！#1 首殺 +236，超時未按者直接扣 50 分。';
+      }
+    }
+
+    function drawDemoSoloGameplay(ctx, t) {
+      drawRoundedRect(ctx, 28, 84, 608, 428, 22, 'rgba(15,23,42,0.88)', '#312e81', 1.5);
+      drawRoundedRect(ctx, 652, 84, 280, 428, 22, 'rgba(15,23,42,0.88)', '#1e293b', 1.5);
+
+      const round2 = t >= 5.0;
+      const localT = round2 ? t - 5.0 : t;
+      const isReveal = localT >= 2.2;
+      const word = round2 ? 'restrict' : 'lambda';
+
+      // 右側個人數據 + Top 10
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#c7d2fe';
+      ctx.font = '800 15px Inter, sans-serif';
+      ctx.fillText('📊 本局離線即時數據', 674, 118);
+
+      const score = !round2 && !isReveal ? 1240 : !round2 ? 1474 : !isReveal ? 1474 : 1702;
+      const streak = !round2 && !isReveal ? 6 : !round2 ? 7 : !isReveal ? 7 : 8;
+      drawRoundedRect(ctx, 670, 134, 116, 66, 14, '#020617', '#312e81');
+      drawRoundedRect(ctx, 796, 134, 116, 66, 14, '#020617', '#312e81');
+      ctx.fillStyle = '#94a3b8'; ctx.font = '600 11px Inter, sans-serif';
+      ctx.fillText('目前總分', 686, 156); ctx.fillText('連勝紀錄', 812, 156);
+      ctx.fillStyle = '#38bdf8'; ctx.font = '900 22px "JetBrains Mono", monospace';
+      ctx.fillText(String(score), 686, 186);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillText(`🔥 ${streak}`, 812, 186);
+
+      ctx.fillStyle = '#ffffff'; ctx.font = '800 14px Inter, sans-serif';
+      ctx.fillText('🥇 本機 Top 10 紀錄', 674, 240);
+      const recs = [
+        { r: '#1', s: round2 && isReveal ? '1702 分 (NEW!)' : '1680 分', sub: '15題 93%' },
+        { r: '#2', s: '1520 分', sub: '15題 87%' },
+        { r: '#3', s: '1395 分', sub: '15題 80%' },
+      ];
+      recs.forEach((rc, i) => {
+        const y = 258 + i * 54;
+        drawRoundedRect(ctx, 670, y, 242, 44, 12, '#020617', i === 0 && round2 && isReveal ? '#fbbf24' : '#1e293b');
+        ctx.fillStyle = i === 0 ? '#fbbf24' : '#94a3b8';
+        ctx.font = '800 12px "JetBrains Mono", monospace';
+        ctx.fillText(rc.r, 684, y + 27);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(rc.s, 714, y + 27);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '600 11px Inter, sans-serif';
+        ctx.fillText(rc.sub, 900, y + 26);
+        ctx.textAlign = 'left';
+      });
+
+      if (!isReveal) {
+        const remain = Math.max(0, 4.0 - localT * 1.1);
+        ctx.fillStyle = '#a5b4fc';
+        ctx.font = '700 13px "JetBrains Mono", monospace';
+        ctx.fillText(round2 ? 'Q 10 / 15 • 🔥 7 連勝' : 'Q 9 / 15 • 🔥 6 連勝', 54, 120);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = '800 18px "JetBrains Mono", monospace';
+        ctx.fillText(`⏱ ${remain.toFixed(1)}s`, 610, 122);
+        ctx.textAlign = 'left';
+
+        drawRoundedRect(ctx, 54, 136, 556, 12, 6, '#020617', '#1e293b');
+        drawRoundedRect(ctx, 54, 136, Math.max(8, 556 * (remain / 4.0)), 12, 6, '#818cf8');
+
+        drawRoundedRect(ctx, 54, 166, 556, 150, 20, '#020617', '#4338ca', 1.5);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#818cf8';
+        ctx.font = '700 11px "JetBrains Mono", monospace';
+        ctx.fillText('OFFLINE SOLO • INSTANT 180ms REVEAL', 332, 202);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 54px "JetBrains Mono", monospace';
+        ctx.fillText(word, 332, 266);
+
+        const clicked = localT >= 1.1;
+        drawRoundedRect(ctx, 54, 344, 268, 92, 18, round2 && clicked ? '#34d399' : '#10b981', round2 && clicked ? '#ffffff' : '#065f46', round2 && clicked ? 3 : 2);
+        ctx.fillStyle = '#020617';
+        ctx.font = '900 18px Inter, sans-serif';
+        ctx.fillText('✅ 是標準 C 關鍵字', 188, 396);
+
+        drawRoundedRect(ctx, 342, 344, 268, 92, 18, !round2 && clicked ? '#fb7185' : '#e11d48', !round2 && clicked ? '#ffffff' : '#881337', !round2 && clicked ? 3 : 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 18px Inter, sans-serif';
+        ctx.fillText('⚠️ 不是！(C++/Py 陷阱)', 476, 396);
+        ctx.textAlign = 'left';
+
+        return round2
+          ? '第 2 回合：C99 獨有指標最佳化字「restrict」，果斷選標準 C 衝破最高分！'
+          : '第 1 回合：完全離線零延遲！「lambda」是 Python 匿名函式陷阱，0.44 秒秒殺！';
+      } else {
+        drawRoundedRect(ctx, 54, 118, 556, 362, 20, '#020617', '#818cf8', 1.8);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 38px "JetBrains Mono", monospace';
+        ctx.fillText(word, 80, 174);
+
+        ctx.fillStyle = '#34d399';
+        ctx.font = '900 30px "JetBrains Mono", monospace';
+        ctx.fillText(round2 ? '+228 分 (0.58s)' : '+234 分 (0.44s)', 80, 232);
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '500 15px Inter, sans-serif';
+        ctx.fillText(round2 ? 'C99 標準關鍵字，承諾指標為唯一存取管道以利編譯器最佳化。' : 'Python 匿名函式關鍵字，標準 C 語言不支援 lambda。', 80, 290);
+
+        drawRoundedRect(ctx, 80, 366, 260, 56, 16, '#06b6d4');
+        ctx.fillStyle = '#020617';
+        ctx.font = '900 15px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('⏭️ 立即下一題 [Space]', 210, 400);
+        ctx.textAlign = 'left';
+
+        return round2
+          ? '刷新本機個人最高紀錄！完賽後還會自動整理錯題清單供複習。'
+          : '180ms 瞬時揭曉！按 Space 空白鍵立刻切入下一題，刷分節奏超流暢。';
+      }
+    }
+
+    function drawDemoTutorialGameplay(ctx, t) {
+      drawRoundedRect(ctx, 28, 84, 608, 428, 22, 'rgba(15,23,42,0.88)', '#92400e', 1.5);
+      drawRoundedRect(ctx, 652, 84, 280, 428, 22, 'rgba(15,23,42,0.88)', '#1e293b', 1.5);
+
+      const round2 = t >= 5.0;
+      const localT = round2 ? t - 5.0 : t;
+      const isReveal = localT >= 2.4;
+      const word = round2 ? '_Bool' : 'class';
+
+      // 右側辨識速查小抄
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '800 14px Inter, sans-serif';
+      ctx.fillText('📖 C / C++ / Python 速查小抄', 670, 118);
+
+      const tips = [
+        { title: '✅ 標準 C 特徵', body: 'struct / union / volatile / _Bool', bg: 'rgba(16,185,129,0.12)', bd: '#10b981', col: '#6ee7b7' },
+        { title: '⚠️ C++ 陷阱特徵', body: 'class / nullptr / new / bool', bg: 'rgba(244,63,94,0.12)', bd: '#f43f5e', col: '#fda4af' },
+        { title: '🐍 Python 陷阱特徵', body: 'def / elif / lambda / None', bg: 'rgba(245,158,11,0.12)', bd: '#f59e0b', col: '#fcd34d' },
+      ];
+      tips.forEach((tp, i) => {
+        const y = 136 + i * 86;
+        drawRoundedRect(ctx, 670, y, 244, 74, 14, tp.bg, tp.bd, 1.2);
+        ctx.fillStyle = tp.col;
+        ctx.font = '800 12px Inter, sans-serif';
+        ctx.fillText(tp.title, 684, y + 26);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '600 11px "JetBrains Mono", monospace';
+        ctx.fillText(tp.body, 684, y + 52);
+      });
+
+      drawRoundedRect(ctx, 670, 404, 244, 84, 14, '#020617', '#b45309');
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '800 12px Inter, sans-serif';
+      ctx.fillText('🤖 AI 陪練助教即時比對', 684, 430);
+      ctx.fillStyle = '#34d399';
+      ctx.font = '800 15px "JetBrains Mono", monospace';
+      ctx.fillText(`你: ${round2 && isReveal ? 410 : 210}   AI: ${round2 && isReveal ? 380 : 195}`, 684, 464);
+
+      if (!isReveal) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = '700 13px "JetBrains Mono", monospace';
+        ctx.fillText(round2 ? '第 2 課・陷阱特訓 (Q 4/10)' : '第 1 課・新手入門 (Q 2/6)', 54, 120);
+        ctx.textAlign = 'right';
+        ctx.fillText('⏱ 6 秒暖身節奏', 610, 120);
+        ctx.textAlign = 'left';
+
+        drawRoundedRect(ctx, 54, 138, 556, 136, 20, '#020617', '#b45309', 1.5);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 54px "JetBrains Mono", monospace';
+        ctx.fillText(word, 332, 224);
+
+        // AI 題前提示框
+        drawRoundedRect(ctx, 54, 290, 556, 56, 14, 'rgba(245,158,11,0.14)', '#f59e0b', 1.2);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#fde68a';
+        ctx.font = '700 13px Inter, sans-serif';
+        ctx.fillText(
+          round2 ? '💡 AI 思考提示：注意底線與大寫 B！C99 原生布林型別長這樣。' : '💡 AI 思考提示：物件導向封裝的核心字，純 C 只用 struct。',
+          72, 323
+        );
+
+        drawRoundedRect(ctx, 54, 366, 268, 84, 18, '#10b981', '#065f46');
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#020617';
+        ctx.font = '900 17px Inter, sans-serif';
+        ctx.fillText('✅ 是標準 C 關鍵字', 188, 414);
+
+        drawRoundedRect(ctx, 342, 366, 268, 84, 18, '#e11d48', '#881337');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('⚠️ 不是！(C++/Py 陷阱)', 476, 414);
+        ctx.textAlign = 'left';
+
+        return round2
+          ? '第 2 回合：透過 AI 題前提示與右側速查小抄，輕鬆辨識 C99 的「_Bool」！'
+          : '第 1 回合：作答前先看 AI 思考提示，不用死背也能推論「class」屬於 C++！';
+      } else {
+        drawRoundedRect(ctx, 54, 118, 556, 362, 20, '#020617', '#f59e0b', 1.8);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 38px "JetBrains Mono", monospace';
+        ctx.fillText(word, 80, 174);
+
+        // 整合式 AI 教練解析框
+        drawRoundedRect(ctx, 80, 202, 504, 152, 16, 'rgba(120,53,15,0.35)', '#fbbf24', 1.5);
+        ctx.fillStyle = '#fcd34d';
+        ctx.font = '800 13px Inter, sans-serif';
+        ctx.fillText('🎓 AI 教練解析', 100, 234);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 16px Inter, sans-serif';
+        ctx.fillText(
+          round2 ? 'C99 標準正式新增的原生布林關鍵字（需 stdbool.h 才用 bool）。' : 'C++ 物件導向關鍵字（純 C 沒有 class，只能使用 struct）。',
+          100, 272
+        );
+        ctx.fillStyle = '#fde68a';
+        ctx.font = '600 13px Inter, sans-serif';
+        ctx.fillText(round2 ? '✅ 判斷正確！已記住「_Bool」（標準 C (C99)）。' : '✅ 判斷正確！已記住「class」（C++ 陷阱）。', 100, 326);
+
+        drawRoundedRect(ctx, 80, 384, 300, 56, 16, '#06b6d4');
+        ctx.fillStyle = '#020617';
+        ctx.textAlign = 'center';
+        ctx.font = '900 15px Inter, sans-serif';
+        ctx.fillText('⏭️ 看完解析，手動下一題 [Space]', 230, 418);
+        ctx.textAlign = 'left';
+
+        return '揭曉畫面採整合式 AI 教練解析框且不強制跳題，完全依照你的學習步調進行！';
+      }
+    }
+
+    function exportDemoWebm() {
+      const canvas = document.getElementById('demo-canvas');
+      if (!canvas || typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
+        showToast('目前瀏覽器不支援錄製 .webm 影片', 'error');
+        return;
+      }
+      if (demoExporting) return;
+
+      try {
+        demoExporting = true;
+        const btn = document.getElementById('demo-btn-export');
+        btn.textContent = '⏺ 錄製中 (10s)...';
+        btn.disabled = true;
+
+        demoTime = 0;
+        demoSpeed = 1.0;
+        demoPlaying = true;
+        updateDemoPlayButton();
+        demoLastTs = performance.now();
+
+        const stream = canvas.captureStream(30);
+        const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+        const recorder = new MediaRecorder(stream, { mimeType: mime });
+        const chunks = [];
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+
+        recorder.onstop = () => {
+          demoExporting = false;
+          btn.textContent = '⬇️ 下載 .webm';
+          btn.disabled = false;
+          const blob = new Blob(chunks, { type: 'video/webm' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `ckey-blitz-demo-${demoMode}.webm`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+          showToast(`已匯出 ${demoMode} 模式 10 秒展示影片 (.webm)！`, 'success');
+        };
+
+        recorder.start();
+        setTimeout(() => {
+          if (recorder.state === 'recording') recorder.stop();
+        }, DEMO_DURATION * 1000 + 250);
+      } catch (e) {
+        demoExporting = false;
+        const btn = document.getElementById('demo-btn-export');
+        if (btn) {
+          btn.textContent = '⬇️ 下載 .webm';
+          btn.disabled = false;
+        }
+        showToast('匯出影片失敗，請改用螢幕錄影', 'error');
+      }
+    }
+
+    // =========================================================================
+    // 10. QR Code 邀請生成、相機掃碼與圖片掃碼進房
+    // =========================================================================
+    function isLocalOrSandboxHostname(hostname) {
+      const h = String(hostname || '').toLowerCase();
+      if (!h) return true;
+      if (h === 'localhost' || h === '127.0.0.1' || h === '0.0.0.0' || h === '[::1]' || h === '::1') {
+        return true;
+      }
+      // 預覽環境的沙盒網域外部手機通常無法直接開啟
+      if (h.endsWith('.usercontent.goog') || h.includes('scf.usercontent') || h.endsWith('.webcontainer.io')) {
+        return true;
+      }
+      return false;
+    }
+
+    function getShareEnvironmentStatus() {
+      // 1. 優先使用使用者手動設定的公開網址
+      if (customShareBaseUrl && (customShareBaseUrl.startsWith('http://') || customShareBaseUrl.startsWith('https://'))) {
+        try {
+          const parsed = new URL(customShareBaseUrl);
+          if (!isLocalOrSandboxHostname(parsed.hostname)) {
+            return {
+              shareable: true,
+              baseUrl: customShareBaseUrl.split('?')[0].split('#')[0],
+              reason: 'custom',
+            };
+          }
+          return { shareable: false, baseUrl: '', reason: 'custom-local' };
+        } catch (e) {}
+      }
+
+      // 2. 自動偵測目前頁面網址是否可供外部手機直接開啟
+      try {
+        const proto = window.location.protocol;
+        const host = window.location.hostname;
+        const origin = window.location.origin;
+        if ((proto !== 'http:' && proto !== 'https:') || !origin || origin === 'null') {
+          return { shareable: false, baseUrl: '', reason: 'preview-or-file' };
+        }
+        if (host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '[::1]') {
+          return { shareable: false, baseUrl: '', reason: 'localhost' };
+        }
+        if (isLocalOrSandboxHostname(host)) {
+          return { shareable: false, baseUrl: '', reason: 'sandbox' };
+        }
+        return {
+          shareable: true,
+          baseUrl: window.location.origin + window.location.pathname,
+          reason: 'hosted',
+        };
+      } catch (e) {
+        return { shareable: false, baseUrl: '', reason: 'preview-or-file' };
+      }
+    }
+
+    function loadCustomShareUrl() {
+      try {
+        const saved = (localStorage.getItem(CUSTOM_SHARE_URL_KEY) || '').trim();
+        if (saved && (saved.startsWith('http://') || saved.startsWith('https://'))) {
+          customShareBaseUrl = saved;
+        }
+      } catch (e) {}
+    }
+
+    function getEffectiveShareBaseUrl() {
+      return getShareEnvironmentStatus().baseUrl;
+    }
+
+    function getRoomJoinPayload(roomCode) {
+      const code = String(roomCode || '').trim().toUpperCase();
+      const customBrokerParam = brokerUrl && brokerUrl !== DEFAULT_BROKER_URL
+        ? `&broker=${encodeURIComponent(brokerUrl)}`
+        : '';
+      const env = getShareEnvironmentStatus();
+
+      // 有可連線公開/區網網址時，編碼標準 https://...?room=XXXXX 連結，手機相機一掃直開網頁
+      if (env.shareable && env.baseUrl) {
+        return `${env.baseUrl}?room=${encodeURIComponent(code)}${customBrokerParam}`;
+      }
+
+      // 無公開網址時（預覽視窗 / file:// / localhost），改編碼純房號文字而非自訂 URL Scheme，
+      // 避免手機瀏覽器跳出 net::ERR_UNKNOWN_URL_SCHEME 錯誤，且仍可直接供遊戲內建 📷 掃碼使用
+      if (customBrokerParam) {
+        return `ROOM:${code} BROKER:${brokerUrl}`;
+      }
+      return code;
+    }
+
+    function saveCustomShareUrl() {
+      const input = document.getElementById('input-custom-share-url');
+      const raw = (input ? input.value : '').trim();
+      if (!raw || (!raw.startsWith('http://') && !raw.startsWith('https://'))) {
+        showToast('請輸入以 http:// 或 https:// 開頭的公開或區網網址', 'error');
+        return;
+      }
+      try {
+        const parsed = new URL(raw);
+        if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+          showToast('不可填 localhost / 127.0.0.1，手機掃描後無法連回你的電腦，請改填區網 IP（如 192.168.x.x）或公開網址！', 'error');
+          return;
+        }
+      } catch (e) {
+        showToast('網址格式不正確，請重新確認', 'error');
+        return;
+      }
+
+      customShareBaseUrl = raw.split('?')[0].split('#')[0];
+      try { localStorage.setItem(CUSTOM_SHARE_URL_KEY, customShareBaseUrl); } catch (e) {}
+      renderLobbyQrCode();
+      if (isQrInviteOpen) openQrInviteModal();
+      showToast('已更新 QR Code 網址！現在朋友用手機相機掃描就能直接開啟網頁入房', 'success');
+    }
+
+    function resetCustomShareUrl() {
+      customShareBaseUrl = '';
+      try { localStorage.removeItem(CUSTOM_SHARE_URL_KEY); } catch (e) {}
+      const input = document.getElementById('input-custom-share-url');
+      if (input) input.value = '';
+      renderLobbyQrCode();
+      if (isQrInviteOpen) openQrInviteModal();
+      showToast('已恢復自動偵測頁面網址', 'info');
+    }
+
+    function updateQrPlayerIndicators(sortedList) {
+      const list = Array.isArray(sortedList) ? sortedList : Object.values(players);
+      const count = list.length;
+
+      const lobbyLive = document.getElementById('lobby-qr-live-count');
+      if (lobbyLive) {
+        lobbyLive.textContent = count > 1
+          ? `目前房內 ${count} 人，可繼續掃碼或直接開賽`
+          : '目前房內 1 人，朋友掃碼後自動入房';
+      }
+
+      const modalLive = document.getElementById('modal-qr-live-count');
+      if (modalLive) {
+        modalLive.textContent = count > 1
+          ? `👥 目前房內人數：${count} 人（可繼續掃碼加入或直接開賽）`
+          : '👥 目前房內人數：1 人（等待朋友掃描上方 QR Code 加入...）';
+      }
+
+      const modalPlayers = document.getElementById('modal-qr-players');
+      if (modalPlayers) {
+        modalPlayers.innerHTML = list.map(p => `
+          <span class="px-2.5 py-1 rounded-full border ${p.id === myId ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200' : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'} font-semibold">
+            ${escapeHtml(p.name)}${p.id === myId ? ' (你)' : ''}
+          </span>
+        `).join('');
+      }
+    }
+
+    function renderQrToContainer(containerId, text, size) {
+      const container = document.getElementById(containerId);
+      if (!container) return;
+      container.innerHTML = '';
+
+      if (typeof QRCode === 'undefined') {
+        container.innerHTML = '<div class="text-[11px] text-slate-600 text-center font-mono p-2">QR 元件載入中，請直接輸入房號</div>';
+        return;
+      }
+
+      try {
+        new QRCode(container, {
+          text,
+          width: size,
+          height: size,
+          colorDark: '#020617',
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.M,
+        });
+      } catch (e) {
+        container.innerHTML = '<div class="text-[11px] text-rose-600 text-center p-2">QR 產生失敗</div>';
+      }
+    }
+
+    function renderLobbyQrCode() {
+      if (!currentRoom || isSoloMode || isTutorialMode) return;
+      const env = getShareEnvironmentStatus();
+      const payload = getRoomJoinPayload(currentRoom);
+
+      const codeText = document.getElementById('lobby-qr-code-text');
+      if (codeText) codeText.textContent = currentRoom;
+
+      const modeBadge = document.getElementById('lobby-qr-mode-badge');
+      if (modeBadge) {
+        if (env.shareable) {
+          modeBadge.textContent = '🌐 手機相機一掃直開';
+          modeBadge.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 text-[11px] font-bold';
+        } else {
+          modeBadge.textContent = '⚠️ 預覽/本機模式（純房號 QR）';
+          modeBadge.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-bold';
+        }
+      }
+
+      const noteEl = document.getElementById('lobby-qr-url-note');
+      if (noteEl) {
+        noteEl.textContent = env.shareable
+          ? '朋友用手機相機直接掃描，開啟網頁後就會自動連線加入本場多人房間！'
+          : '目前在預覽視窗或本機環境，尚無公開網址。點「放大 / 設定網址」填入部署後的 https:// 網址即可讓手機一掃直開！';
+      }
+      renderQrToContainer('lobby-qr-container', payload, 176);
+      updateQrPlayerIndicators();
+    }
+
+    function openQrInviteModal() {
+      if (!currentRoom || isSoloMode || isTutorialMode) return;
+      isQrInviteOpen = true;
+      const env = getShareEnvironmentStatus();
+      const payload = getRoomJoinPayload(currentRoom);
+
+      document.getElementById('modal-qr-room-code').textContent = currentRoom;
+
+      const hintEl = document.getElementById('modal-qr-hint');
+      if (hintEl) {
+        if (env.shareable) {
+          hintEl.className = 'p-3 rounded-2xl border text-[11px] text-left leading-relaxed bg-emerald-500/10 border-emerald-400/40 text-emerald-200';
+          hintEl.innerHTML = '<strong>✅ 已就緒（手機相機一掃直入）：</strong>QR Code 已內嵌完整網址，朋友用手機內建相機掃描開啟網頁後，即自動連入本多人房間。';
+        } else {
+          const reasonLabel = env.reason === 'localhost'
+            ? '目前網址為 localhost / 127.0.0.1（手機無法連到本機位址）'
+            : '目前在預覽沙盒或本機檔案（file://）執行，沒有可供外部手機開啟的公開網址';
+          hintEl.className = 'p-3 rounded-2xl border text-[11px] text-left leading-relaxed bg-amber-500/10 border-amber-400/45 text-amber-100 space-y-1';
+          hintEl.innerHTML = `
+            <div class="font-extrabold text-amber-300">⚠️ 為什麼手機相機現在掃不到網頁？</div>
+            <div>${escapeHtml(reasonLabel)}。為避免手機出現 <code class="font-mono text-rose-300">ERR_UNKNOWN_URL_SCHEME</code>，目前 QR 已改為<strong>純房號（${escapeHtml(currentRoom)}）</strong>。</div>
+            <div class="pt-1 text-slate-200">
+              <strong>兩種連線方式：</strong><br/>
+              1️⃣ <strong>手機相機一掃直開：</strong>將本檔案放上 GitHub Pages / Netlify Drop 或區網伺服器，並在下方貼上該網址按「更新 QR」。<br/>
+              2️⃣ <strong>已開啟網頁直接掃碼：</strong>請朋友在遊戲首頁按 <strong>📷</strong> 掃此 QR 或直接輸入房號 <strong>${escapeHtml(currentRoom)}</strong>。
+            </div>
+          `;
+        }
+      }
+
+      const previewEl = document.getElementById('modal-qr-encoded-preview');
+      if (previewEl) previewEl.textContent = `目前 QR 編碼內容：${payload}`;
+      const inputEl = document.getElementById('input-custom-share-url');
+      if (inputEl) inputEl.value = customShareBaseUrl;
+      const detailsEl = document.getElementById('modal-qr-url-details');
+      if (detailsEl && !env.shareable) detailsEl.open = true;
+
+      const startBtn = document.getElementById('modal-qr-start-btn');
+      if (startBtn) startBtn.classList.toggle('hidden', !isHost || currentPhase !== 'lobby');
+
+      document.getElementById('modal-qr-invite').classList.remove('hidden');
+      renderQrToContainer('modal-qr-container', payload, 248);
+      updateQrPlayerIndicators();
+    }
+
+    function startFromQrModal() {
+      closeQrInviteModal();
+      if (isHost && currentPhase === 'lobby') {
+        startGame();
+      }
+    }
+
+    function closeQrInviteModal() {
+      isQrInviteOpen = false;
+      const modal = document.getElementById('modal-qr-invite');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function copyRoomInviteLink() {
+      if (!currentRoom || isSoloMode || isTutorialMode) return;
+      const env = getShareEnvironmentStatus();
+      const textToCopy = env.shareable ? getRoomJoinPayload(currentRoom) : currentRoom;
+      try {
+        const tempInput = document.createElement('input');
+        tempInput.value = textToCopy;
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        document.execCommand('copy');
+        tempInput.remove();
+        showToast(env.shareable ? `已複製房間 ${currentRoom} 自動進房連結！` : `已複製房號 ${currentRoom}！`, 'success');
+      } catch (e) {
+        showToast(`房號：${currentRoom}`, 'info');
+      }
+    }
+
+    function downloadRoomQrImage() {
+      if (!currentRoom) return;
+      const modalContainer = document.getElementById('modal-qr-container');
+      const lobbyContainer = document.getElementById('lobby-qr-container');
+      const source = (modalContainer && (modalContainer.querySelector('canvas') || modalContainer.querySelector('img')))
+        || (lobbyContainer && (lobbyContainer.querySelector('canvas') || lobbyContainer.querySelector('img')));
+      if (!source) {
+        showToast('找不到可下載的 QR 圖片', 'error');
+        return;
+      }
+
+      try {
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = 360;
+        outCanvas.height = 420;
+        const ctx = outCanvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+        ctx.drawImage(source, 56, 36, 248, 248);
+
+        ctx.fillStyle = '#020617';
+        ctx.textAlign = 'center';
+        ctx.font = '800 18px "JetBrains Mono", monospace';
+        ctx.fillText('C-KEY BLITZ 多人掃碼進房', 180, 326);
+        ctx.fillStyle = '#0891b2';
+        ctx.font = '900 34px "JetBrains Mono", monospace';
+        ctx.fillText(currentRoom, 180, 374);
+
+        const a = document.createElement('a');
+        a.href = outCanvas.toDataURL('image/png');
+        a.download = `ckey-blitz-room-${currentRoom}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast(`已下載房間 ${currentRoom} 的 QR Code 圖片`, 'success');
+      } catch (e) {
+        showToast('下載 QR 圖片失敗，請直接截圖分享', 'error');
+      }
+    }
+
+    function parseQrJoinData(rawText) {
+      const txt = String(rawText || '').trim();
+      if (!txt) return null;
+
+      // 1. 直接就是 5 碼英數房號
+      if (/^[A-Za-z0-9]{5}$/.test(txt)) {
+        return { room: txt.toUpperCase(), broker: null };
+      }
+
+      // 2. 純文字格式：ROOM:XXXXX BROKER:wss://...
+      const plainMatch = txt.match(/ROOM:([A-Za-z0-9]{5})(?:\s+BROKER:(\S+))?/i);
+      if (plainMatch) {
+        return { room: plainMatch[1].toUpperCase(), broker: plainMatch[2] || null };
+      }
+
+      // 3. 標準 URL (?room=XXXXX&broker=... 或 #room=XXXXX)
+      try {
+        const url = new URL(txt);
+        let r = (url.searchParams.get('room') || '').trim().toUpperCase();
+        let b = (url.searchParams.get('broker') || '').trim();
+        if (!r && url.hash) {
+          const hashParams = new URLSearchParams(url.hash.replace(/^#/, ''));
+          r = (hashParams.get('room') || '').trim().toUpperCase();
+          if (!b) b = (hashParams.get('broker') || '').trim();
+        }
+        if (/^[A-Z0-9]{5}$/.test(r)) {
+          return { room: r, broker: b || null };
+        }
+        const matchProto = url.pathname.match(/([A-Za-z0-9]{5})/);
+        if (matchProto) {
+          return { room: matchProto[1].toUpperCase(), broker: b || null };
+        }
+      } catch (e) {}
+
+      // 4. 容錯比對 room=XXXXX 或 /room/XXXXX
+      const fallback = txt.match(/(?:room[=:/])([A-Za-z0-9]{5})/i);
+      if (fallback) {
+        return { room: fallback[1].toUpperCase(), broker: null };
+      }
+      return null;
+    }
+
+    function applyParsedQrJoin(parsed) {
+      if (!parsed || !parsed.room) {
+        showToast('無法辨識 QR Code 中的房號資訊', 'error');
+        return;
+      }
+      closeQrScannerModal();
+      document.getElementById('input-room-code').value = parsed.room;
+      playSfx('correct');
+
+      if (parsed.broker && (parsed.broker.startsWith('ws://') || parsed.broker.startsWith('wss://')) && parsed.broker !== brokerUrl) {
+        brokerUrl = parsed.broker;
+        pendingAutoJoinRoom = parsed.room;
+        showToast(`掃描成功！切換 Broker 並加入房間 ${parsed.room}...`, 'success');
+        connectMqtt();
+      } else {
+        showToast(`掃描成功！正在加入房間 ${parsed.room}...`, 'success');
+        joinRoom();
+      }
+    }
+
+    function openQrScannerModal() {
+      document.getElementById('modal-qr-scanner').classList.remove('hidden');
+      startCameraQrScanner();
+    }
+
+    function closeQrScannerModal() {
+      stopCameraQrScanner();
+      document.getElementById('modal-qr-scanner').classList.add('hidden');
+    }
+
+    function stopCameraQrScanner() {
+      if (qrScannerRafId) {
+        cancelAnimationFrame(qrScannerRafId);
+        qrScannerRafId = null;
+      }
+      if (qrScannerStream) {
+        qrScannerStream.getTracks().forEach(track => {
+          try { track.stop(); } catch (e) {}
+        });
+        qrScannerStream = null;
+      }
+      const video = document.getElementById('qr-scanner-video');
+      if (video) {
+        video.srcObject = null;
+        video.classList.add('hidden');
+      }
+      const overlay = document.getElementById('qr-scanner-overlay');
+      if (overlay) overlay.classList.add('hidden');
+    }
+
+    async function startCameraQrScanner() {
+      stopCameraQrScanner();
+      const placeholder = document.getElementById('qr-scanner-placeholder');
+      const statusEl = document.getElementById('qr-scanner-status');
+      const video = document.getElementById('qr-scanner-video');
+      const overlay = document.getElementById('qr-scanner-overlay');
+
+      placeholder.classList.remove('hidden');
+      statusEl.textContent = '正在啟動相機鏡頭...';
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusEl.textContent = '此環境不支援直接開啟相機，請點下方「上傳 QR 圖片掃描」';
+        return;
+      }
+
+      try {
+        qrScannerStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: qrFacingMode },
+          audio: false,
+        });
+        video.srcObject = qrScannerStream;
+        await video.play();
+        placeholder.classList.add('hidden');
+        video.classList.remove('hidden');
+        overlay.classList.remove('hidden');
+        qrScannerRafId = requestAnimationFrame(scanVideoFrameForQr);
+      } catch (err) {
+        statusEl.textContent = '無法存取相機（可能未授權或無鏡頭），請改用「上傳 QR 圖片掃描」';
+      }
+    }
+
+    function switchScannerCamera() {
+      qrFacingMode = qrFacingMode === 'environment' ? 'user' : 'environment';
+      startCameraQrScanner();
+    }
+
+    function scanVideoFrameForQr() {
+      const video = document.getElementById('qr-scanner-video');
+      const canvas = document.getElementById('qr-scanner-canvas');
+      if (!video || !canvas || !qrScannerStream) return;
+
+      if (video.readyState === video.HAVE_ENOUGH_DATA && typeof jsQR !== 'undefined') {
+        const w = video.videoWidth;
+        const h = video.videoHeight;
+        if (w > 0 && h > 0) {
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(video, 0, 0, w, h);
+          const imgData = ctx.getImageData(0, 0, w, h);
+          const code = jsQR(imgData.data, w, h, { inversionAttempts: 'dontInvert' });
+          if (code && code.data) {
+            const parsed = parseQrJoinData(code.data);
+            if (parsed) {
+              applyParsedQrJoin(parsed);
+              return;
+            }
+          }
+        }
+      }
+      qrScannerRafId = requestAnimationFrame(scanVideoFrameForQr);
+    }
+
+    function handleQrImageUpload(event) {
+      const file = event && event.target && event.target.files ? event.target.files[0] : null;
+      if (!file) return;
+      event.target.value = '';
+
+      if (typeof jsQR === 'undefined') {
+        showToast('QR 解碼元件尚未載入完成', 'error');
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.getElementById('qr-scanner-canvas');
+          canvas.width = img.width;
+          canvas.height = img.height;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0);
+          const imgData = ctx.getImageData(0, 0, img.width, img.height);
+          const code = jsQR(imgData.data, img.width, img.height);
+          if (code && code.data) {
+            applyParsedQrJoin(parseQrJoinData(code.data));
+          } else {
+            showToast('圖片中未偵測到有效的房間 QR Code', 'error');
+          }
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // =========================================================================
+    // 11. 頁面初始化（window.onload）
+    // =========================================================================
+    window.addEventListener('resize', () => {
+      if (!document.getElementById('modal-demo-video').classList.contains('hidden')) {
+        resizeDemoCanvas();
+      }
+    });
+
+    window.onload = function () {
+      try {
+        document.getElementById('input-nickname').value = myNickname;
+        loadSoloRecords();
+        loadCustomShareUrl();
+        updateTrapToggleUi();
+
+        // 檢查是否透過手機相機掃描 QR Code 連結進入 (?room=XXXXX 或 #room=XXXXX)
+        const searchParams = new URLSearchParams(window.location.search);
+        const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+        const qrRoom = (searchParams.get('room') || hashParams.get('room') || '').trim().toUpperCase();
+        const qrBroker = (searchParams.get('broker') || hashParams.get('broker') || '').trim();
+
+        if (qrBroker && (qrBroker.startsWith('ws://') || qrBroker.startsWith('wss://'))) {
+          brokerUrl = qrBroker;
+        }
+        if (/^[A-Z0-9]{5}$/.test(qrRoom)) {
+          pendingAutoJoinRoom = qrRoom;
+          document.getElementById('input-room-code').value = qrRoom;
+          showToast(`偵測到掃碼進房連結！連線完成將自動加入房間 ${qrRoom}`, 'info');
+        }
+
+        connectMqtt();
+      } catch (e) {
+        showToast('初始化時發生錯誤，請重新整理頁面', 'error');
+      }
+    };
+  </script>
+</body>
+</html>
